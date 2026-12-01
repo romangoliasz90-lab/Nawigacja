@@ -432,7 +432,7 @@ async function viewList(){
  try{const rows=await sb('routes?select=name,points,km&order=name');
   A.innerHTML='<div class="tb"><button class="btn p" data-a="live">📡 Na żywo – kto jedzie</button></div>'+(rows.length?rows.map(r=>`<div class="er"><span><strong>${esc(r.name)}</strong><br><small>${r.points} kroków · ${String(r.km).replace('.',',')} km</small></span><b data-a="edit" data-n="${esc(r.name)}">✏️ Edytuj</b><b data-a="del" data-n="${esc(r.name)}">🗑</b></div>`).join(''):'<p>Brak tras w bazie.</p>')+
   `<div class="tb"><label class="btn p">📂 Nowa trasa z KMZ<input id="file" type="file" accept=".kmz,.kml"></label><button class="btn" data-a="out">Wyloguj</button></div><small>Serwer routingu (łączenie i dodawanie odcinków):</small><input type="text" id="srv" value="${esc(osrmBase)}">`;
- }catch(e){if(/\[40[13]\]/.test(e.message)){token=null;viewLogin();st('Sesja wygasła – zaloguj się ponownie')}else A.textContent='Błąd bazy: '+e.message}
+ }catch(e){if(/JWT expired|PGRST30[123]/i.test(e.message)){token=null;viewLogin();st('Sesja wygasła – zaloguj się ponownie')}else A.textContent='Błąd bazy: '+e.message}
 }
 async function newFromFile(f){
  if(!f)return;
@@ -579,7 +579,7 @@ async function pollLive(){
   const rows=await sb('live?select=*&order=updated_at.desc&updated_at=gte.'+encodeURIComponent(new Date(Date.now()-3*3600e3).toISOString()));
   if(!LV)return;LV.rows=rows;if(!LV.sel||!rows.find(r=>r.id===LV.sel))LV.sel=rows.length?rows[0].id:null;
   liveRender();await liveDraw();
- }catch(e){if(/\[40[13]\]/.test(e.message)){token=null;viewLogin();st('Sesja wygasła – zaloguj się ponownie')}else if(LV)st('Błąd odczytu: '+e.message)}
+ }catch(e){if(/JWT expired|PGRST30[123]/i.test(e.message)){token=null;viewLogin();st('Sesja wygasła – zaloguj się ponownie')}else if(LV){clearInterval(LV.t);A.innerHTML='<div class="tb"><button class="btn" data-a="lback">← Trasy</button></div><p><b>Nie można odczytać danych „na żywo”:</b><br>'+esc(e.message)+'</p><small>Sprawdź w Supabase, czy istnieje tabela live i czy dyspozytor ma do niej uprawnienie SELECT.</small>'}}
  if(LV)LV.busy=false;
 }
 function liveSel(id){LV.sel=id;LV.fit=true;liveDraw();liveRender()}
