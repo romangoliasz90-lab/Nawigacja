@@ -70,6 +70,7 @@ html,body{overscroll-behavior:none;touch-action:manipulation;-webkit-tap-highlig
 .note{padding:12px 14px;background:#fef7e0;color:#b06000;border-radius:12px;font-size:14px}
 .lv{padding:10px 6px;border-bottom:1px solid #f1f3f4;font-size:14px;cursor:pointer}.lv.s{background:#e8f0fe}
 .pb{height:9px;border-radius:5px;background:#f4b4ae;margin:7px 0;overflow:hidden}.pb div{height:100%;background:#188038}
+.dot{width:18px;height:18px;border-radius:50%;background:#188038;border:3px solid #fff;box-shadow:0 0 0 2px rgba(24,128,56,.35),0 1px 5px #0008;cursor:pointer}.dot.w{background:#f29900}.dot.off{background:#80868b}.dot.s{transform:scale(1.35);box-shadow:0 0 0 3px #1a73e8,0 1px 5px #0008}
 .dm{transform:translate(-50%,-130%);background:#188038;color:#fff;font:700 12px system-ui;padding:4px 9px;border-radius:12px;white-space:nowrap;box-shadow:0 1px 5px #0007;border:2px solid #fff;display:inline-block}.dm.w{background:#f29900}.dm.off{background:#80868b}
 </style></head><body>
 <div id="map"></div>
@@ -80,7 +81,7 @@ html,body{overscroll-behavior:none;touch-action:manipulation;-webkit-tap-highlig
  <div id="nm"></div><div id="eta">Brak trasy</div><div id="st"></div>
  <div class="row"><button class="btn p" id="bStart">▶ Start</button></div>
  <div class="row sm"><button class="btn" id="bTrasy">📑 Trasy</button><button class="btn" id="bFind">📍 Znajdź mnie</button><button class="btn" id="bReset">↺ Reset</button></div>
- <div id="attr"><a id="drv" href="#" style="margin-right:12px"></a><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© autorzy OpenStreetMap</a></div>
+ <div id="attr"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© autorzy OpenStreetMap</a></div>
 </div>
 <div id="sel"><div id="selc"><div id="selh"><div><div id="selt">Wybierz trasę</div><div id="sels">Dotknij trasy, którą dziś jedziesz</div></div><button id="selx" aria-label="Zamknij">✕</button></div><div id="selb"></div></div></div>
 <div id="toast"></div>
@@ -104,7 +105,7 @@ const todoT=L.polyline([],{color:'#d93025',weight:4,opacity:.9,dashArray:'2 10'}
 const done_=L.polyline([],{color:'#188038',weight:8}).addTo(map);  /* przejechana: zielona */
 const acc=L.circle([0,0],{radius:0,color:'#4285f4',weight:1,fillOpacity:.12,interactive:false});
 const me=L.marker([0,0],{zIndexOffset:1000,interactive:false,icon:L.divIcon({className:'',iconSize:[36,36],iconAnchor:[18,18],html:'<div id="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#fff"/><path d="M12 3.5l6 14-6-3.2-6 3.2z" fill="#1a73e8"/></svg></div>'})});
-const VER=9;$('ver').textContent='wersja '+VER;
+const VER=10;$('ver').textContent='wersja '+VER;
 const V_KMH={w:12,t:25,d:25}; /* km/h: odśnieżanie, przejazd bez pracy, dojazd – tylko do szacowania czasu */
 let covI=[],TOT=0,BB=null,pos=0,covVer=0,lastVer=-1,lastSig='',lastSeg=-1,lastFix=null,lastSave=0,lastFixT=0,REP_OLD=false,doneSaid=false;const CC=new WeakMap();
 let NAME='',stops=[],route=null,cum=[],cumT=[],segPts=[],prog={i:0,t:0},markers=[],follow=true,watchId=null,wake=null,voiceOn=true,said=[],stopSaid=[],lastKey='',off=0,vcount=-1;
@@ -351,7 +352,7 @@ function startWatch(){
 function startNav(resume){
  if(!navigator.geolocation)return st('Brak GPS w tej przeglądarce');
  if(watchId!==null)return;
- if(!resume){askDrv(false);say('Nawigacja włączona')}
+ if(!resume)say('Nawigacja włączona')
  ls.set('run',{name:NAME,active:true});startWatch();
  $('bStart').textContent='■ Zakończ przejazd';$('bStart').className='btn r';follow=true;lock();
 }
@@ -545,21 +546,14 @@ map.on('click',e=>{if(ED&&ED.add){ED.add=false;edAdd(e.latlng)}});
 /* ---------- raportowanie pozycji kierowcy ---------- */
 const DEV=(()=>{let d=ls.get('dev');if(!d){d=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():String(Math.random()).slice(2)+Date.now();ls.set('dev',d)}return d})();
 let lastRep=0,lastPos=null;
-function drvTxt(){$('drv').textContent='Kierowca: '+(ls.get('driver')||'nie ustawiono')+' (zmień)'}
-function askDrv(force){
- if(!force&&ls.get('driver'))return;
- const n=prompt('Podaj imię lub numer kierowcy (zobaczy je dyspozytor):',ls.get('driver')||'');
- if(n!==null&&n.trim())ls.set('driver',n.trim().slice(0,40));else if(!ls.get('driver'))ls.set('driver','Kierowca');
- drvTxt();
-}
 function report(active){ /* wysyła postęp do bazy (funkcja report_position); błędy sieci ignorujemy */
  if(!route||!NAME||!lastPos)return;
- const b={p_id:DEV,p_driver:ls.get('driver')||'Kierowca',p_route:NAME,p_i:prog.i,p_t:+prog.t.toFixed(3),p_lat:lastPos[0],p_lng:lastPos[1],p_done:Math.round(covLen(covI)/10)/100,p_total:Math.round(TOT/10)/100,p_active:!!active};
+ const b={p_id:DEV,p_driver:'Kierowca',p_route:NAME,p_i:prog.i,p_t:+prog.t.toFixed(3),p_lat:lastPos[0],p_lng:lastPos[1],p_done:Math.round(covLen(covI)/10)/100,p_total:Math.round(TOT/10)/100,p_active:!!active};
  if(!REP_OLD)b.p_cov=covI.map(x=>[Math.round(x[0]),Math.round(x[1])]);
  sb('rpc/report_position',{method:'POST',body:JSON.stringify(b)}).catch(e=>{if(!REP_OLD&&/PGRST202|Could not find/.test(e.message))REP_OLD=true});
 }
 setInterval(()=>{if(watchId!==null&&route&&Date.now()-lastRep>20000){lastRep=Date.now();report(true)}},10000);
-$('drv').onclick=e=>{e.preventDefault();askDrv(true)};drvTxt();
+
 
 /* ---------- podgląd na żywo (dyspozytor) ---------- */
 let LV=null;const liveR=L.layerGroup(),liveM=L.layerGroup();
@@ -584,19 +578,19 @@ async function pollLive(){
 }
 function liveSel(id){LV.sel=id;LV.fit=true;liveDraw();liveRender()}
 function liveRender(){
- const sc=A.scrollTop,now=Date.now();
+ const sc=A.scrollTop,now=Date.now(),ids={};LV.rows.slice().sort((a,b)=>a.id<b.id?-1:1).forEach(r=>{(ids[r.route]=ids[r.route]||[]).push(r.id)});
  A.innerHTML=`<div class="tb"><button class="btn" data-a="lback">← Trasy</button><span style="align-self:center;font-size:12px;color:#5f6368">odświeżanie co 5 s · ${new Date().toLocaleTimeString('pl-PL')}</span></div>`+
  (LV.rows.length?LV.rows.map(r=>{
   const age=(now-new Date(r.updated_at))/1000,pct=r.total_km>0?Math.min(100,Math.round(100*r.done_km/r.total_km)):0;
   const sx=!r.active?(pct>=99?'✔ ukończył':'⏹ zakończył'):age>120?'🟠 brak sygnału':'🟢 w trasie',f=x=>String(x).replace('.',',');
-  return `<div class="lv${r.id===LV.sel?' s':''}" data-k="${esc(r.id)}"><div><strong>${esc(r.driver)}</strong> · ${esc(r.route)}</div><div class="pb"><div style="width:${pct}%"></div></div><small>${sx} · ${pct}% · ${f(r.done_km)} / ${f(r.total_km)} km · ${ago(age)}</small></div>`}).join('')
+  return `<div class="lv${r.id===LV.sel?' s':''}" data-k="${esc(r.id)}"><div><strong>${esc(r.route)}</strong>${ids[r.route].length>1?' · #'+(ids[r.route].indexOf(r.id)+1):''}</div><div class="pb"><div style="width:${pct}%"></div></div><small>${sx} · ${pct}% · ${f(r.done_km)} / ${f(r.total_km)} km · ${ago(age)}</small></div>`}).join('')
   :'<p>Nikt nie realizował trasy w ostatnich 3 godzinach.</p>');
  A.scrollTop=sc;
 }
 async function liveDraw(){
  const my=++LV.draw;liveM.clearLayers();const now=Date.now();
  LV.rows.forEach(r=>{if(r.lat==null)return;const age=(now-new Date(r.updated_at))/1000,c=!r.active?' off':age>120?' w':'';
-  L.marker([r.lat,r.lng],{interactive:false,icon:L.divIcon({className:'',iconSize:[0,0],html:`<div class="dm${c}">${esc(r.driver)}</div>`})}).addTo(liveM)});
+  L.marker([r.lat,r.lng],{icon:L.divIcon({className:'',iconSize:[18,18],html:`<div class="dot${c}${r.id===LV.sel?' s':''}"></div>`})}).on('click',()=>liveSel(r.id)).addTo(liveM)});
  const r=LV.rows.find(x=>x.id===LV.sel);if(!r)return;
  let R=LV.cache[r.route];
  if(!R){try{R=LV.cache[r.route]=(await sb('routes?select=route&name=eq.'+encodeURIComponent(r.route)))[0].route}catch(e){return}}
