@@ -72,9 +72,26 @@ html,body{overscroll-behavior:none;touch-action:manipulation;-webkit-tap-highlig
 .pb{height:9px;border-radius:5px;background:#f4b4ae;margin:7px 0;overflow:hidden}.pb div{height:100%;background:#188038}
 .dot{width:18px;height:18px;border-radius:50%;background:#188038;border:3px solid #fff;box-shadow:0 0 0 2px rgba(24,128,56,.35),0 1px 5px #0008;cursor:pointer}.dot.w{background:#f29900}.dot.off{background:#80868b}.dot.s{transform:scale(1.35);box-shadow:0 0 0 3px #1a73e8,0 1px 5px #0008}
 .dm{transform:translate(-50%,-130%);background:#188038;color:#fff;font:700 12px system-ui;padding:4px 9px;border-radius:12px;white-space:nowrap;box-shadow:0 1px 5px #0007;border:2px solid #fff;display:inline-block}.dm.w{background:#f29900}.dm.off{background:#80868b}
+/* ---- tryb jazdy: więcej mapy ---- */
+#bw{font-size:13px;font-weight:700;background:#fde293;color:#7a4b00;border-radius:8px;padding:2px 8px;margin-top:5px;display:inline-block}#bw:empty{display:none}
+body.nav #bAdm{display:none}
+body.nav:not(.open):not(.show) #bot{padding:6px 14px calc(8px + env(safe-area-inset-bottom,0px))}
+body.nav:not(.open):not(.show) #nm,body.nav:not(.open):not(.show) #st,body.nav:not(.open):not(.show) .row,body.nav:not(.open):not(.show) #attr{display:none}
+body.nav:not(.open):not(.show) #eta{font-size:19px;text-align:center}
+body.nav:not(.open):not(.show) #eta::after{content:" ⌃";color:#9aa0a6}
+body.nav:not(.open):not(.show) #bot::before{margin-bottom:4px}
+@media (orientation:landscape) and (max-height:520px){
+ #ban{right:auto;max-width:56%;gap:10px;padding:calc(6px + env(safe-area-inset-top,0px)) 14px 8px calc(14px + env(safe-area-inset-left,0px));border-radius:0 0 18px 0}
+ #ar{width:42px;height:42px}#bd{font-size:26px}#bt{font-size:15px;margin-top:2px}#bs{display:none}
+ #fabs{top:calc(env(safe-area-inset-top,0px) + 10px)}#bAdm{top:auto;bottom:10px}
+ #bot{left:auto;right:0;width:min(48%,380px);border-radius:18px 0 0 0;padding:6px 12px calc(8px + env(safe-area-inset-bottom,0px) )}
+ #bot::before,#nm,#attr{display:none}#eta{font-size:18px}#st{margin:0 0 6px;font-size:12px}
+ .row.sm{margin-top:6px}#bStart{padding:11px;font-size:16px}.row.sm .btn{padding:9px 2px;font-size:13px}
+ body.nav #bot,body.nav #fabs{display:none}body.nav.show #bot{display:block}body.nav.show #fabs{display:flex}
+}
 </style></head><body>
 <div id="map"></div>
-<div id="ban"><svg id="ar" viewBox="0 0 24 24"><path d="M12 2l8 9h-5.5v11h-5V11H4z"/></svg><div><div id="bd">—</div><div id="bt"></div><div id="bs"></div></div></div>
+<div id="ban"><svg id="ar" viewBox="0 0 24 24"><path d="M12 2l8 9h-5.5v11h-5V11H4z"/></svg><div><div id="bd">—</div><div id="bt"></div><div id="bs"></div><div id="bw"></div></div></div>
 <div id="fabs"><button class="fab" id="bList">📋</button><button class="fab" id="bVoice">🔊</button><button class="fab" id="bFollow">🎯</button></div>
 <div id="lst"><div id="lh"><span id="lt"></span><button class="btn" style="flex:none;padding:8px 16px" id="bClose">Zamknij</button></div><div id="lb"></div></div>
 <div id="bot">
@@ -95,7 +112,7 @@ const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return 
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
 const fmt=m=>m>=1000?(m/1000).toFixed(1).replace('.',',')+' km':(m>100?Math.round(m/10)*10:Math.round(m))+' m';
-const st=t=>{$('st').textContent=t;$('as').textContent=t;if(/^(Błąd|Sesja|Logowanie nieudane)/.test(t))toast(t)};
+const st=t=>{$('st').textContent=t;$('as').textContent=t;$('bw').textContent=/^(Poza|Słaby|Dojedź)/.test(t)?t:'';if(/^(Błąd|Sesja|Logowanie nieudane)/.test(t))toast(t)};
 function toast(t,ok){const e=$('toast');e.textContent=t;e.style.background=ok?'#188038':'#b3261e';e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',7000)}
 const map=L.map('map',{zoomControl:false,attributionControl:false,preferCanvas:true}).setView([49.82,19.05],11);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
@@ -105,7 +122,7 @@ const todoT=L.polyline([],{color:'#d93025',weight:4,opacity:.9,dashArray:'2 10'}
 const done_=L.polyline([],{color:'#188038',weight:8}).addTo(map);  /* przejechana: zielona */
 const acc=L.circle([0,0],{radius:0,color:'#4285f4',weight:1,fillOpacity:.12,interactive:false});
 const me=L.marker([0,0],{zIndexOffset:1000,interactive:false,icon:L.divIcon({className:'',iconSize:[36,36],iconAnchor:[18,18],html:'<div id="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#fff"/><path d="M12 3.5l6 14-6-3.2-6 3.2z" fill="#1a73e8"/></svg></div>'})});
-const VER=10;$('ver').textContent='wersja '+VER;
+const VER=11;$('ver').textContent='wersja '+VER;
 const V_KMH={w:12,t:25,d:25}; /* km/h: odśnieżanie, przejazd bez pracy, dojazd – tylko do szacowania czasu */
 let covI=[],TOT=0,BB=null,pos=0,covVer=0,lastVer=-1,lastSig='',lastSeg=-1,lastFix=null,lastSave=0,lastFixT=0,REP_OLD=false,doneSaid=false;const CC=new WeakMap();
 let NAME='',stops=[],route=null,cum=[],cumT=[],segPts=[],prog={i:0,t:0},markers=[],follow=true,watchId=null,wake=null,voiceOn=true,said=[],stopSaid=[],lastKey='',off=0,vcount=-1;
@@ -133,7 +150,7 @@ async function showSel(){
  $('selb').innerHTML=(offl?'<div class="note">Brak połączenia z bazą – pokazuję ostatnio pobraną listę.</div>':'')+(rows&&rows.length?rows.map(r=>`<button class="rt" data-n="${esc(r.name)}"><span class="rn">${esc(r.name)}</span><span class="rm">${r.points} kroków · ${String(r.km).replace('.',',')} km</span><span class="ra">›</span></button>`).join(''):'<div class="note">Brak tras w bazie.</div>');
 }
 async function autoLoad(name){
- if(watchId!==null&&name!==NAME){report(false);navigator.geolocation.clearWatch(watchId);watchId=null;ls.set('run',{name:NAME,active:false});$('bStart').textContent='▶ Start';$('bStart').className='btn p'}
+ if(watchId!==null&&name!==NAME){report(false);navigator.geolocation.clearWatch(watchId);watchId=null;ls.set('run',{name:NAME,active:false});navUI(false);$('bStart').textContent='▶ Start';$('bStart').className='btn p'}
  NAME=name;$('nm').textContent='TRASA '+name;document.title=name;st('Pobieranie trasy…');
  let d=null;
  try{const r=await sb('routes?select=stops,route&name=eq.'+encodeURIComponent(name));
@@ -354,12 +371,12 @@ function startNav(resume){
  if(watchId!==null)return;
  if(!resume)say('Nawigacja włączona')
  ls.set('run',{name:NAME,active:true});startWatch();
- $('bStart').textContent='■ Zakończ przejazd';$('bStart').className='btn r';follow=true;lock();
+ $('bStart').textContent='■ Zakończ przejazd';$('bStart').className='btn r';follow=true;lock();navUI(true);if(!ls.get('hint')){ls.set('hint',1);toast('Dotknij paska na dole (albo podpowiedzi u góry), aby pokazać przyciski',true)}
 }
 function stopNav(){
  if(!confirm('Zakończyć przejazd? Zrealizowane odcinki zostają zapamiętane, a jazdę wznowisz przyciskiem Start.'))return;
  report(false);navigator.geolocation.clearWatch(watchId);watchId=null;try{wake&&wake.release()}catch(e){}
- ls.set('run',{name:NAME,active:false});saveState(true);$('bStart').textContent='▶ Start (wznów)';$('bStart').className='btn p';st('Przejazd zakończony – postęp zapamiętany')
+ ls.set('run',{name:NAME,active:false});saveState(true);navUI(false);$('bStart').textContent='▶ Start (wznów)';$('bStart').className='btn p';st('Przejazd zakończony – postęp zapamiętany')
 }
 setInterval(()=>{if(watchId!==null&&!document.hidden&&Date.now()-lastFixT>45000)startWatch()},15000); /* gdyby przeglądarka wstrzymała GPS */
 document.addEventListener('visibilitychange',()=>{if(document.hidden){saveState(true)}else if(watchId!==null){lock();startWatch()}});
@@ -600,6 +617,17 @@ async function liveDraw(){
  add(P.w,{color:'#d93025',weight:8});add(P.t,{color:'#d93025',weight:4,dashArray:'2 10'});add(P.g,{color:'#188038',weight:8,opacity:.95});
  if(LV.fit){LV.fit=false;map.fitBounds(L.polyline(pts).getBounds(),{padding:[40,40]})}
 }
+
+/* ---------- tryb jazdy: menu chowa się, żeby było widać mapę ---------- */
+let navTimer=null;
+function navUI(on){document.body.classList.toggle('nav',on);document.body.classList.remove('open','show')}
+function peek(c){document.body.classList.add(c);clearTimeout(navTimer);navTimer=setTimeout(()=>document.body.classList.remove('open','show'),10000)}
+$('bot').addEventListener('click',e=>{const b=document.body,c=b.classList;if(!c.contains('nav'))return;
+ const open=c.contains('open')||c.contains('show');
+ if(e.target.closest('button,label,a')){if(open)peek(c.contains('show')?'show':'open');return} /* przyciski działają same; Start nie rozwija menu */
+ if(!open)return peek('open');
+ if(e.target.closest('#eta,#nm'))c.remove('open','show');else peek(c.contains('show')?'show':'open')});
+$('ban').addEventListener('click',()=>{if(document.body.classList.contains('nav'))peek('show')});
 
 /* ---------- zdarzenia ---------- */
 $('bTrasy').onclick=showSel;
