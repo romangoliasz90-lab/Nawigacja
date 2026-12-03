@@ -89,6 +89,8 @@ body.nav:not(.open):not(.show) #bot::before{margin-bottom:4px}
  .row.sm{margin-top:6px}#bStart{padding:11px;font-size:16px}.row.sm .btn{padding:9px 2px;font-size:13px}
  body.nav #bot,body.nav #fabs{display:none}body.nav.show #bot{display:block}body.nav.show #fabs{display:flex}
 }
+body.free #ar,body.free #bList,body.free #bFind{display:none}
+.rt.iv{border-color:#f29900;background:#fffbf0}.rt.iv .ra{color:#f29900}
 </style></head><body>
 <div id="map"></div>
 <div id="ban"><svg id="ar" viewBox="0 0 24 24"><path d="M12 2l8 9h-5.5v11h-5V11H4z"/></svg><div><div id="bd">—</div><div id="bt"></div><div id="bs"></div><div id="bw"></div></div></div>
@@ -122,8 +124,9 @@ const todoT=L.polyline([],{color:'#d93025',weight:4,opacity:.9,dashArray:'2 10'}
 const done_=L.polyline([],{color:'#188038',weight:8}).addTo(map);  /* przejechana: zielona */
 const acc=L.circle([0,0],{radius:0,color:'#4285f4',weight:1,fillOpacity:.12,interactive:false});
 const me=L.marker([0,0],{zIndexOffset:1000,interactive:false,icon:L.divIcon({className:'',iconSize:[36,36],iconAnchor:[18,18],html:'<div id="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#fff"/><path d="M12 3.5l6 14-6-3.2-6 3.2z" fill="#1a73e8"/></svg></div>'})});
-const VER=11;$('ver').textContent='wersja '+VER;
+const VER=13;$('ver').textContent='wersja '+VER;
 const V_KMH={w:12,t:25,d:25}; /* km/h: odśnieżanie, przejazd bez pracy, dojazd – tylko do szacowania czasu */
+let FREE=false,TRK=[],FD=0,FT0=0,FT1=0;
 let covI=[],TOT=0,BB=null,pos=0,covVer=0,lastVer=-1,lastSig='',lastSeg=-1,lastFix=null,lastSave=0,lastFixT=0,REP_OLD=false,doneSaid=false;const CC=new WeakMap();
 let NAME='',stops=[],route=null,cum=[],cumT=[],segPts=[],prog={i:0,t:0},markers=[],follow=true,watchId=null,wake=null,voiceOn=true,said=[],stopSaid=[],lastKey='',off=0,vcount=-1;
 
@@ -141,25 +144,28 @@ async function login(){
   const d=await r.json();if(!r.ok)return st('Logowanie nieudane');token=d.access_token;st('Zalogowano jako dyspozytor');ED?edRender():viewList()}
  catch(e){st('Błąd logowania: '+e.message)}
 }
+const IV_BTN='<button class="rt iv" data-n="INTERWENCJA"><span class="rn">INTERWENCJA</span><span class="rm">ulice zadane przez dyspozytora albo jazda bez trasy</span><span class="ra">›</span></button>';
 async function showSel(){
  $('sel').style.display='flex';$('selx').style.display=route?'block':'none';
- $('selb').innerHTML='<div class="note" style="background:#f1f3f4;color:#5f6368">Ładowanie tras…</div>';
+ $('selb').innerHTML=IV_BTN+'<div class="note" style="background:#f1f3f4;color:#5f6368">Ładowanie tras…</div>';
  let rows,offl=false;
  try{rows=await sb('routes?select=name,points,km&order=name');ls.set('list',rows)}
  catch(e){rows=ls.get('list');offl=true}
- $('selb').innerHTML=(offl?'<div class="note">Brak połączenia z bazą – pokazuję ostatnio pobraną listę.</div>':'')+(rows&&rows.length?rows.map(r=>`<button class="rt" data-n="${esc(r.name)}"><span class="rn">${esc(r.name)}</span><span class="rm">${r.points} kroków · ${String(r.km).replace('.',',')} km</span><span class="ra">›</span></button>`).join(''):'<div class="note">Brak tras w bazie.</div>');
+ rows=(rows||[]).filter(r=>r.name!=='INTERWENCJA');
+ $('selb').innerHTML=IV_BTN+(offl?'<div class="note">Brak połączenia z bazą – pokazuję ostatnio pobraną listę.</div>':'')+(rows&&rows.length?rows.map(r=>`<button class="rt" data-n="${esc(r.name)}"><span class="rn">${esc(r.name)}</span><span class="rm">${r.points} kroków · ${String(r.km).replace('.',',')} km</span><span class="ra">›</span></button>`).join(''):'<div class="note">Brak tras w bazie.</div>');
 }
 async function autoLoad(name){
  if(watchId!==null&&name!==NAME){report(false);navigator.geolocation.clearWatch(watchId);watchId=null;ls.set('run',{name:NAME,active:false});navUI(false);$('bStart').textContent='▶ Start';$('bStart').className='btn p'}
+ FREE=false;document.body.classList.remove('free');
  NAME=name;$('nm').textContent='TRASA '+name;document.title=name;st('Pobieranie trasy…');
  let d=null;
  try{const r=await sb('routes?select=stops,route&name=eq.'+encodeURIComponent(name));
-  if(r.length)d=r[0];else{if(ls.get('last')===name)ls.set('last','');st('Nie znaleziono trasy '+name);return showSel()}}catch(e){}
+  if(r.length)d=r[0];else{if(name==='INTERWENCJA'){ls.set('data:INTERWENCJA','');return loadFree()}if(ls.get('last')===name)ls.set('last','');st('Nie znaleziono trasy '+name);return showSel()}}catch(e){}
  if(d){applyData(d);ls.set('last',name);st('Trasa wczytana. Naciśnij Start.');return maybeResume()}
  const c=ls.get('data:'+name);
- if(c){applyData(c);ls.set('last',name);st('Brak połączenia – zapisana trasa z telefonu');maybeResume()}else st('Nie udało się pobrać trasy '+name);
+ if(c){applyData(c);ls.set('last',name);st('Brak połączenia – zapisana trasa z telefonu');maybeResume()}else if(name==='INTERWENCJA')loadFree();else st('Nie udało się pobrać trasy '+name);
 }
-function maybeResume(){const r=ls.get('run');if(r&&r.active&&r.name===NAME&&watchId===null&&route){startNav(true);toast('▶ Wznowiono przejazd: '+NAME+' (zapamiętany stan)',true)}}
+function maybeResume(){const r=ls.get('run');if(r&&r.active&&r.name===NAME&&watchId===null&&(route||FREE)){startNav(true);toast('▶ Wznowiono przejazd: '+NAME+' (zapamiętany stan)',true)}}
 
 /* ---------- KMZ ---------- */
 /*PURE-START*/
@@ -333,7 +339,7 @@ function addCov(a,b){
 function pj(s){let lo=0,hi=route.pts.length-2;while(lo<hi){const m=(lo+hi+1)>>1;if(cum[m]<=s)lo=m;else hi=m-1}return lo}
 function setPos(s){pos=Math.max(0,Math.min(TOT,s));const j=pj(pos),L_=cum[j+1]-cum[j];prog={i:j,t:L_?Math.min(1,(pos-cum[j])/L_):0}}
 function segDone(){const q=route.idx,o=[];for(let k=0;k<q.length-1;k++){const a=cum[q[k]],b=cum[q[k+1]],len=b-a,c=ovl(covI,a,b);o.push(len<20?c>=len*.6:c>=len*.85)}return o}
-function saveState(force){if(!route)return;const t=Date.now();if(!force&&t-lastSave<2500)return;lastSave=t;ls.set('cov:'+NAME,{n:route.pts.length,I:covI.map(x=>[Math.round(x[0]),Math.round(x[1])]),pos:Math.round(pos)})}
+function saveState(force){if(FREE){saveTrack(force);return}if(!route)return;const t=Date.now();if(!force&&t-lastSave<2500)return;lastSave=t;ls.set('cov:'+NAME,{n:route.pts.length,I:covI.map(x=>[Math.round(x[0]),Math.round(x[1])]),pos:Math.round(pos)})}
 
 /* ---------- GPS ---------- */
 function onFix(pos_,global){
@@ -341,6 +347,7 @@ function onFix(pos_,global){
  lastPos=[lat,lng];me.setLatLng([lat,lng]).addTo(map);acc.setLatLng([lat,lng]).setRadius(ac).addTo(map);
  if(h!=null&&!isNaN(h)&&$('me'))$('me').firstChild.style.transform=`rotate(${h}deg)`;
  if(follow)map.setView([lat,lng],Math.max(map.getZoom(),16),{animate:true});
+ if(FREE)return freeFix(lat,lng,ac);
  if(!route)return st('GPS działa (brak trasy)');
  if(ac>80)return st(`Słaby sygnał GPS (±${Math.round(ac)} m)`);
  const now=Date.now(),P=[lat,lng],n=route.pts.length,thr=Math.max(22,Math.min(45,ac*1.5)),cand=[];
@@ -369,6 +376,7 @@ function startWatch(){
 function startNav(resume){
  if(!navigator.geolocation)return st('Brak GPS w tej przeglądarce');
  if(watchId!==null)return;
+ if(FREE&&!resume&&TRK.length>1&&!(ls.get('run')||{}).active){ls.set('bak:INTERWENCJA',encTrack(20000));TRK=[];FD=0;FT0=FT1=0;done_.setLatLngs([]);saveTrack(true);freeRender()} /* nowy przejazd = nowy zapis */
  if(!resume)say('Nawigacja włączona')
  ls.set('run',{name:NAME,active:true});startWatch();
  $('bStart').textContent='■ Zakończ przejazd';$('bStart').className='btn r';follow=true;lock();navUI(true);if(!ls.get('hint')){ls.set('hint',1);toast('Dotknij paska na dole (albo podpowiedzi u góry), aby pokazać przyciski',true)}
@@ -447,8 +455,9 @@ function closeAdm(){if(ED&&ED.dirty&&!confirm('Porzucić niezapisane zmiany?'))r
 function viewLogin(){stopLive();$('at').textContent='Panel dyspozytora';A.innerHTML='<p>Zaloguj się kontem dyspozytora:</p><input type="text" id="em" placeholder="e-mail" autocomplete="username"><input type="password" id="pw" placeholder="hasło" autocomplete="current-password"><div class="tb"><button class="btn p" data-a="login">🔑 Zaloguj</button></div>'}
 async function viewList(){
  leaveEdit();stopLive();$('at').textContent='Trasy w bazie';A.textContent='Ładowanie…';
- try{const rows=await sb('routes?select=name,points,km&order=name');
-  A.innerHTML='<div class="tb"><button class="btn p" data-a="live">📡 Na żywo – kto jedzie</button></div>'+(rows.length?rows.map(r=>`<div class="er"><span><strong>${esc(r.name)}</strong><br><small>${r.points} kroków · ${String(r.km).replace('.',',')} km</small></span><b data-a="edit" data-n="${esc(r.name)}">✏️ Edytuj</b><b data-a="del" data-n="${esc(r.name)}">🗑</b></div>`).join(''):'<p>Brak tras w bazie.</p>')+
+ try{let rows=await sb('routes?select=name,points,km&order=name');
+  STC=null;const iv=rows.find(r=>r.name==='INTERWENCJA');rows=rows.filter(r=>r.name!=='INTERWENCJA');
+  A.innerHTML='<div class="tb"><button class="btn p" data-a="live">📡 Na żywo – kto jedzie</button></div>'+`<div class="er" style="background:#fffbf0"><span><strong>INTERWENCJA</strong><br><small>${iv?iv.points+' kroków · '+String(iv.km).replace('.',',')+' km (plan dyspozytora)':'brak planu – kierowca jedzie bez trasy'}</small></span><b data-a="edit" data-n="INTERWENCJA">✏️ Edytuj</b>${iv?'<b data-a="del" data-n="INTERWENCJA">🗑</b>':''}</div>`+(rows.length?rows.map(r=>`<div class="er"><span><strong>${esc(r.name)}</strong><br><small>${r.points} kroków · ${String(r.km).replace('.',',')} km</small></span><b data-a="edit" data-n="${esc(r.name)}">✏️ Edytuj</b><b data-a="del" data-n="${esc(r.name)}">🗑</b></div>`).join(''):'<p>Brak tras w bazie.</p>')+
   `<div class="tb"><label class="btn p">📂 Nowa trasa z KMZ<input id="file" type="file" accept=".kmz,.kml"></label><button class="btn" data-a="out">Wyloguj</button></div><small>Serwer routingu (łączenie i dodawanie odcinków):</small><input type="text" id="srv" value="${esc(osrmBase)}">`;
  }catch(e){if(/JWT expired|PGRST30[123]/i.test(e.message)){token=null;viewLogin();st('Sesja wygasła – zaloguj się ponownie')}else A.textContent='Błąd bazy: '+e.message}
 }
@@ -460,20 +469,22 @@ async function newFromFile(f){
 }
 async function editRoute(name){
  st('Pobieranie trasy…');
- try{const r=(await sb('routes?select=route&name=eq.'+encodeURIComponent(name)))[0].route;
+ try{const rs=await sb('routes?select=route&name=eq.'+encodeURIComponent(name)),sp=name==='INTERWENCJA';
+  if(!rs.length&&sp){enterEdit(name,[],name,false,true);return st('')}
+  const r=rs[0].route;
   if(!r.seg)return st('Tej trasy nie można edytować (brak odcinków)');
-  enterEdit(name,r.seg.map((g,k)=>({t:g.t,type:g.type,street:g.street,co:r.pts.slice(r.idx[k],r.idx[k+1]+1)})),name,false);st('')}
+  enterEdit(name,r.seg.map((g,k)=>({t:g.t,type:g.type,street:g.street,co:r.pts.slice(r.idx[k],r.idx[k+1]+1)})),name,false,sp);st('')}
  catch(e){st('Błąd: '+e.message)}
 }
-function enterEdit(name,segs,orig,dirty){
+function enterEdit(name,segs,orig,dirty,special){
  stopLive();
  [cas,done_,todo,todoT].forEach(l=>l.remove());markers.forEach(m=>m.remove());markers=[];
- ED={name,segs,orig,sel:-1,undo:[],add:false,dirty};edL.addTo(map);edDraw();
- map.fitBounds(L.polyline(segs.flatMap(s=>s.co)).getBounds(),{padding:[40,40]});edRender();
+ ED={name,segs,orig,sel:-1,undo:[],add:false,dirty,special:!!special};edL.addTo(map);edDraw();
+ if(segs.length)map.fitBounds(L.polyline(segs.flatMap(s=>s.co)).getBounds(),{padding:[40,40]});edRender();
 }
 function leaveEdit(){
  if(!ED)return;ED=null;edL.clearLayers();map.removeLayer(edL);[cas,done_,todo,todoT].forEach(l=>l.addTo(map));
- if(route){drawStops(false);render(true)}
+ if(route){drawStops(false);render(true)}else if(FREE)freeRender(true)
 }
 function edDraw(){
  edL.clearLayers();
@@ -494,7 +505,7 @@ function edRender(sc){
  $('at').textContent='Edycja trasy';
  const tot=ED.segs.reduce((a,s)=>a+clen(s.co),0);
  A.innerHTML=(token?'':'<div class="tb"><input type="text" id="em" placeholder="e-mail"><input type="password" id="pw" placeholder="hasło"><button class="btn p" data-a="login">🔑 Zaloguj ponownie</button></div>')+
- `<input type="text" id="en" value="${esc(ED.name)}" placeholder="Nazwa trasy"><div class="tb"><button class="btn p" data-a="save">💾 Zapisz</button><button class="btn" data-a="undo">↶ Cofnij</button><button class="btn${ED.add?' p':''}" data-a="add">➕ Dodaj krok ${ED.sel>=0?'po #'+(ED.sel+1):'na końcu'}</button><button class="btn" data-a="back">← Lista tras</button></div><div id="sv">${svTxt()}</div><small>${ED.segs.length} kroków · ${fmt(tot)}${ED.add?' · <b>kliknij miejsce na mapie</b>':''}</small>`+
+ `<input type="text" id="en" value="${esc(ED.name)}" placeholder="Nazwa trasy" ${ED.special?'readonly':''}><div class="tb"><button class="btn p" data-a="save">💾 Zapisz</button><button class="btn" data-a="undo">↶ Cofnij</button>${ED.special?'<button class="btn p" data-a="pick">📚 Dodaj ulice z innych tras</button>':''}<button class="btn${ED.add?' p':''}" data-a="add">➕ Dodaj krok ${ED.sel>=0?'po #'+(ED.sel+1):'na końcu'}</button><button class="btn" data-a="back">← Lista tras</button></div><div id="sv">${svTxt()}</div>${ED.special&&!ED.segs.length?'<p>Plan jest pusty – kierowca jedzie bez trasy (zapis przebiegu). Dodaj ulice z innych tras albo zapisz pusty plan, aby go wyczyścić.</p>':''}<small>${ED.segs.length} kroków · ${fmt(tot)}${ED.add?' · <b>kliknij miejsce na mapie</b>':''}</small>`+
  ED.segs.map((s,i)=>`<div class="er${i===ED.sel?' s':''}" data-i="${i}"><i>${i+1}</i><button class="ty ${s.t}" data-a="tog" data-i="${i}">${s.t==='w'?'Odśn.':s.t==='d'?'Dojazd':'Przejazd'}</button><span>${esc(s.street)}${s.auto?(s.co.length===2?' <small>(auto – prosta linia)</small>':' <small>(auto)</small>'):''}</span><em>${fmt(clen(s.co))}</em><b data-a="up" data-i="${i}">↑</b><b data-a="dn" data-i="${i}">↓</b><b data-a="rm" data-i="${i}">🗑</b></div>`+gapRow(i)).join('');
  if(sc){const e=A.querySelector('.er.s');if(e)e.scrollIntoView({block:'nearest'})}
 }
@@ -517,8 +528,12 @@ async function edDo(fn){
  edDraw();edRender(true);
 }
 async function edSave(){
- ED.name=(ED.name||'').trim();const nm=ED.name;
- if(!nm)return st('Podaj nazwę trasy');if(!token)return st('Sesja wygasła – zaloguj się ponownie (zmiany zostają)');
+ const nm=ED.special?'INTERWENCJA':(ED.name||'').trim();ED.name=nm;
+ if(!nm)return st('Podaj nazwę trasy');if(nm.toUpperCase()==='INTERWENCJA'&&!ED.special)return st('Błąd: nazwa INTERWENCJA jest zarezerwowana – wybierz inną');if(!token)return st('Sesja wygasła – zaloguj się ponownie (zmiany zostają)');
+ if(!ED.segs.length){
+  if(!ED.special)return st('Dodaj przynajmniej jeden krok');
+  try{if(!token)throw Error('brak uprawnień [401] zaloguj się ponownie');await sb('routes?name=eq.INTERWENCJA',{method:'DELETE'});ED.dirty=false;ED.savedAt=new Date().toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});toast('✔ Plan INTERWENCJI wyczyszczony – kierowcy jadą bez trasy (zapis przebiegu)',true);edRender()}catch(e){st('Błąd zapisu: '+e.message)}
+  return}
  try{
   const d=fromLines(ED.segs.map((s,i)=>({n:i+1,type:s.type,street:s.street,co:s.co}))),rt=d.route,R=x=>Math.round(x*1e6)/1e6;
   let km=0;for(let i=1;i<rt.pts.length;i++)km+=hav(rt.pts[i-1],rt.pts[i]);rt.pts=rt.pts.map(p=>[R(p[0]),R(p[1])]);
@@ -543,10 +558,13 @@ async function act(a,d){
  if(a==='tog')return edDo(()=>{const s=ED.segs[i];s.t=s.t==='w'?'t':'w';s.type=TL[s.t];delete s.auto});
  if(a==='up'&&i>0)return edDo(()=>{[ED.segs[i-1],ED.segs[i]]=[ED.segs[i],ED.segs[i-1]];ED.sel=i-1});
  if(a==='dn'&&i<ED.segs.length-1)return edDo(()=>{[ED.segs[i+1],ED.segs[i]]=[ED.segs[i],ED.segs[i+1]];ED.sel=i+1});
- if(a==='rm'){if(ED.segs.length<2)return;return edDo(()=>{ED.segs.splice(i,1);ED.sel=-1})}
+ if(a==='pick')return viewPick();
+ if(a==='pback')return edRender();
+ if(a==='padd')return pickAdd(d.g);
+ if(a==='rm'){if(ED.segs.length<2&&!ED.special)return;return edDo(()=>{ED.segs.splice(i,1);ED.sel=-1})}
  if(a==='join')return edDo(async()=>{const n=ED.segs.length,c=await conn(E_(ED.segs[i]),S_(ED.segs[(i+1)%n]));ED.segs.splice(i+1,0,c);ED.sel=i+1});
  if(a==='undo'){if(!ED.undo.length)return st('Nic do cofnięcia');ED.segs=JSON.parse(ED.undo.pop());ED.sel=-1;edDraw();return edRender()}
- if(a==='add'){ED.add=!ED.add;st(ED.add?'Kliknij na mapie miejsce nowego kroku':'');return edRender()}
+ if(a==='add'){if(!ED.segs.length)return st('Najpierw dodaj ulicę z listy (📚)');ED.add=!ED.add;st(ED.add?'Kliknij na mapie miejsce nowego kroku':'');return edRender()}
  if(a==='save')return edSave();
  if(a==='back'){if(ED.dirty&&!confirm('Porzucić niezapisane zmiany?'))return;viewList()}
 }
@@ -556,20 +574,47 @@ function edAdd(ll){
 }
 $('bAdm').onclick=openAdm;$('aX').onclick=closeAdm;
 A.onclick=e=>{const a=e.target.closest('[data-a]');if(a)return act(a.dataset.a,a.dataset);const lv=e.target.closest('[data-k]');if(lv&&LV)return liveSel(lv.dataset.k);const r=e.target.closest('.er[data-i]');if(r&&ED)edSel(+r.dataset.i)};
-A.onchange=e=>{if(e.target.id==='srv'){osrmBase=e.target.value.trim().replace(/\/$/,'');ls.set('srv',osrmBase)}else if(e.target.id==='file')newFromFile(e.target.files[0])};
-A.oninput=e=>{if(e.target.id==='en'&&ED){ED.name=e.target.value;ED.dirty=true;const v=$('sv');if(v)v.innerHTML=svTxt()}};
+A.onchange=e=>{if(e.target.id==='pwk'&&STC)return pickList();if(e.target.id==='srv'){osrmBase=e.target.value.trim().replace(/\/$/,'');ls.set('srv',osrmBase)}else if(e.target.id==='file')newFromFile(e.target.files[0])};
+A.oninput=e=>{if(e.target.id==='pq'&&STC)return pickList();if(e.target.id==='en'&&ED&&!ED.special){ED.name=e.target.value;ED.dirty=true;const v=$('sv');if(v)v.innerHTML=svTxt()}};
 map.on('click',e=>{if(ED&&ED.add){ED.add=false;edAdd(e.latlng)}});
+
+/* ---------- wybór ulic z innych tras (plan INTERWENCJI) ---------- */
+let STC=null;
+async function viewPick(){
+ $('at').textContent='Ulice z innych tras';
+ A.innerHTML='<div class="tb"><button class="btn" data-a="pback">← Wróć do edycji</button></div>Ładowanie ulic…';
+ if(!STC){try{STC=await sb('routes?select=name,route&name=neq.INTERWENCJA&order=name')}catch(e){A.innerHTML='<div class="tb"><button class="btn" data-a="pback">← Wróć</button></div>Błąd: '+esc(e.message);return}}
+ A.innerHTML='<div class="tb"><button class="btn" data-a="pback">← Wróć do edycji</button><span id="pc" style="align-self:center;font-size:13px"></span></div><input type="text" id="pq" placeholder="Szukaj ulicy…"><label style="display:block;margin:6px 0"><input type="checkbox" id="pwk" checked> tylko odśnieżanie</label><div id="pl"></div>';
+ pickList();pickCnt();
+}
+function pickCnt(){const e=$('pc');if(e)e.textContent='W planie: '+ED.segs.length+' kroków'}
+function pickList(){
+ const q=($('pq').value||'').trim().toLowerCase(),only=$('pwk').checked,g={};
+ STC.forEach((x,ri)=>{const R=x.route;if(!R.seg)return;const c=cumOf(R);
+  R.seg.forEach((sg,k)=>{if(only&&sg.t!=='w')return;if(q&&!sg.street.toLowerCase().includes(q))return;
+   const o=g[ri+'|'+sg.street]=g[ri+'|'+sg.street]||{ri,route:x.name,street:sg.street,n:0,len:0};o.n++;o.len+=c[R.idx[k+1]]-c[R.idx[k]]})});
+ const rows=Object.values(g).sort((a,b)=>a.street.localeCompare(b.street,'pl')||a.route.localeCompare(b.route,'pl'));
+ $('pl').innerHTML=rows.length?rows.slice(0,200).map(r=>`<div class="er"><span><strong>${esc(r.street)}</strong><br><small>${esc(r.route)} · ${r.n} odc. · ${fmt(r.len)}</small></span><b data-a="padd" data-g="${r.ri}|${esc(r.street)}">➕ Dodaj</b></div>`).join('')+(rows.length>200?'<p><small>Pokazano 200 pierwszych – zawęź wyszukiwanie.</small></p>':''):'<p>Brak ulic spełniających kryteria.</p>';
+}
+function pickAdd(g){
+ const i=g.indexOf('|'),R=STC[+g.slice(0,i)].route,street=g.slice(i+1),only=$('pwk').checked,add=[];
+ R.seg.forEach((sg,k)=>{if(sg.street===street&&(!only||sg.t==='w'))add.push({t:sg.t,type:sg.type,street:sg.street,co:R.pts.slice(R.idx[k],R.idx[k+1]+1)})});
+ if(!add.length)return;
+ ED.undo.push(JSON.stringify(ED.segs));if(ED.undo.length>15)ED.undo.shift();
+ ED.segs.push(...add);ED.dirty=true;pickCnt();toast('✔ Dodano na koniec planu: '+street+' ('+add.length+' odc.)',true);
+}
 
 /* ---------- raportowanie pozycji kierowcy ---------- */
 const DEV=(()=>{let d=ls.get('dev');if(!d){d=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():String(Math.random()).slice(2)+Date.now();ls.set('dev',d)}return d})();
 let lastRep=0,lastPos=null;
 function report(active){ /* wysyła postęp do bazy (funkcja report_position); błędy sieci ignorujemy */
- if(!route||!NAME||!lastPos)return;
- const b={p_id:DEV,p_driver:'Kierowca',p_route:NAME,p_i:prog.i,p_t:+prog.t.toFixed(3),p_lat:lastPos[0],p_lng:lastPos[1],p_done:Math.round(covLen(covI)/10)/100,p_total:Math.round(TOT/10)/100,p_active:!!active};
- if(!REP_OLD)b.p_cov=covI.map(x=>[Math.round(x[0]),Math.round(x[1])]);
+ if(!lastPos||!NAME||(!route&&!FREE))return;
+ const b=FREE?{p_id:DEV,p_driver:'Kierowca',p_route:'INTERWENCJA',p_i:0,p_t:0,p_lat:lastPos[0],p_lng:lastPos[1],p_done:Math.round(FD/10)/100,p_total:0,p_active:!!active}
+  :{p_id:DEV,p_driver:'Kierowca',p_route:NAME,p_i:prog.i,p_t:+prog.t.toFixed(3),p_lat:lastPos[0],p_lng:lastPos[1],p_done:Math.round(covLen(covI)/10)/100,p_total:Math.round(TOT/10)/100,p_active:!!active};
+ if(!REP_OLD)b.p_cov=FREE?encTrack(1500):covI.map(x=>[Math.round(x[0]),Math.round(x[1])]);
  sb('rpc/report_position',{method:'POST',body:JSON.stringify(b)}).catch(e=>{if(!REP_OLD&&/PGRST202|Could not find/.test(e.message))REP_OLD=true});
 }
-setInterval(()=>{if(watchId!==null&&route&&Date.now()-lastRep>20000){lastRep=Date.now();report(true)}},10000);
+setInterval(()=>{if(watchId!==null&&(route||FREE)&&Date.now()-lastRep>20000){lastRep=Date.now();report(true)}},10000);
 
 
 /* ---------- podgląd na żywo (dyspozytor) ---------- */
@@ -582,7 +627,7 @@ function startLive(){
 }
 function stopLive(){
  if(!LV)return;clearInterval(LV.t);LV=null;liveR.clearLayers();liveM.clearLayers();map.removeLayer(liveR);map.removeLayer(liveM);
- [cas,done_,todo,todoT].forEach(l=>l.addTo(map));if(route){drawStops(false);render(true)}
+ [cas,done_,todo,todoT].forEach(l=>l.addTo(map));if(route){drawStops(false);render(true)}else if(FREE)freeRender(true)
 }
 async function pollLive(){
  if(!LV||LV.busy)return;LV.busy=true;
@@ -598,9 +643,9 @@ function liveRender(){
  const sc=A.scrollTop,now=Date.now(),ids={};LV.rows.slice().sort((a,b)=>a.id<b.id?-1:1).forEach(r=>{(ids[r.route]=ids[r.route]||[]).push(r.id)});
  A.innerHTML=`<div class="tb"><button class="btn" data-a="lback">← Trasy</button><span style="align-self:center;font-size:12px;color:#5f6368">odświeżanie co 5 s · ${new Date().toLocaleTimeString('pl-PL')}</span></div>`+
  (LV.rows.length?LV.rows.map(r=>{
-  const age=(now-new Date(r.updated_at))/1000,pct=r.total_km>0?Math.min(100,Math.round(100*r.done_km/r.total_km)):0;
+  const iv=r.route==='INTERWENCJA'&&!(r.total_km>0),age=(now-new Date(r.updated_at))/1000,pct=r.total_km>0?Math.min(100,Math.round(100*r.done_km/r.total_km)):0;
   const sx=!r.active?(pct>=99?'✔ ukończył':'⏹ zakończył'):age>120?'🟠 brak sygnału':'🟢 w trasie',f=x=>String(x).replace('.',',');
-  return `<div class="lv${r.id===LV.sel?' s':''}" data-k="${esc(r.id)}"><div><strong>${esc(r.route)}</strong>${ids[r.route].length>1?' · #'+(ids[r.route].indexOf(r.id)+1):''}</div><div class="pb"><div style="width:${pct}%"></div></div><small>${sx} · ${pct}% · ${f(r.done_km)} / ${f(r.total_km)} km · ${ago(age)}</small></div>`}).join('')
+  return `<div class="lv${r.id===LV.sel?' s':''}" data-k="${esc(r.id)}"><div><strong>${esc(r.route)}</strong>${ids[r.route].length>1?' · #'+(ids[r.route].indexOf(r.id)+1):''}</div>${iv?'':`<div class="pb"><div style="width:${pct}%"></div></div>`}<small>${sx} · ${iv?'przejechano '+f(r.done_km)+' km'+durTxt(r.cov):pct+'% · '+f(r.done_km)+' / '+f(r.total_km)+' km'} · ${ago(age)}</small></div>`}).join('')
   :'<p>Nikt nie realizował trasy w ostatnich 3 godzinach.</p>');
  A.scrollTop=sc;
 }
@@ -609,6 +654,11 @@ async function liveDraw(){
  LV.rows.forEach(r=>{if(r.lat==null)return;const age=(now-new Date(r.updated_at))/1000,c=!r.active?' off':age>120?' w':'';
   L.marker([r.lat,r.lng],{icon:L.divIcon({className:'',iconSize:[18,18],html:`<div class="dot${c}${r.id===LV.sel?' s':''}"></div>`})}).on('click',()=>liveSel(r.id)).addTo(liveM)});
  const r=LV.rows.find(x=>x.id===LV.sel);if(!r)return;
+ if(r.route==='INTERWENCJA'&&!(r.total_km>0)){ /* przejazd bez trasy: zielony ślad = gdzie pojazd już był */
+  const tr=trkPts(r.cov);liveR.clearLayers();
+  if(tr.length>1){L.polyline(tr,{color:'#188038',weight:6,opacity:.95,interactive:false}).addTo(liveR);if(LV.fit){LV.fit=false;map.fitBounds(L.polyline(tr).getBounds(),{padding:[40,40]})}}
+  else if(LV.fit&&r.lat!=null){LV.fit=false;map.setView([r.lat,r.lng],15)}
+  return}
  let R=LV.cache[r.route];
  if(!R){try{R=LV.cache[r.route]=(await sb('routes?select=route&name=eq.'+encodeURIComponent(r.route)))[0].route}catch(e){return}}
  if(!LV||my!==LV.draw)return;
@@ -616,6 +666,37 @@ async function liveDraw(){
  const I=(r.cov&&r.cov.length)?r.cov:[[0,Math.round(r.done_km*1000)]],P=parts(R,I),add=(co,o)=>L.polyline(co,{interactive:false,...o}).addTo(liveR),pts=R.pts;
  add(P.w,{color:'#d93025',weight:8});add(P.t,{color:'#d93025',weight:4,dashArray:'2 10'});add(P.g,{color:'#188038',weight:8,opacity:.95});
  if(LV.fit){LV.fit=false;map.fitBounds(L.polyline(pts).getBounds(),{padding:[40,40]})}
+}
+
+/* ---------- INTERWENCJA: jazda bez trasy, zapis przebiegu ---------- */
+function trkPts(e){const o=[];if(!e||!e.o)return o;let y=Math.round(e.o[0]*1e5),x=Math.round(e.o[1]*1e5);o.push([e.o[0],e.o[1]]);const d=e.d||[];for(let i=0;i+1<d.length;i+=2){y+=d[i];x+=d[i+1];o.push([y/1e5,x/1e5])}return o}
+function encTrack(max){
+ if(!TRK.length)return null;
+ let P=TRK;if(P.length>max){const k=Math.ceil(P.length/max);P=P.filter((p,i)=>i%k===0||i===P.length-1)}
+ let py=Math.round(P[0][0]*1e5),px=Math.round(P[0][1]*1e5);const d=[];
+ for(let i=1;i<P.length;i++){const y=Math.round(P[i][0]*1e5),x=Math.round(P[i][1]*1e5);d.push(y-py,x-px);py=y;px=x}
+ return{o:[P[0][0],P[0][1]],d,t0:FT0,t1:FT1,dist:Math.round(FD)};
+}
+function saveTrack(force){const t=Date.now();if(!force&&t-lastSave<3000)return;lastSave=t;ls.set('trk',encTrack(20000))}
+const durTxt=e=>{if(!e||!e.t0)return'';const m=Math.round(((e.t1||e.t0)-e.t0)/60000);return' · czas '+Math.floor(m/60)+':'+String(m%60).padStart(2,'0')};
+function loadFree(){
+ FREE=true;route=null;NAME='INTERWENCJA';document.title=NAME;document.body.classList.add('free');
+ [cas,todo,todoT].forEach(l=>l.setLatLngs([]));markers.forEach(m=>m.remove());markers=[];
+ const e=ls.get('trk');TRK=trkPts(e);FD=e?e.dist||0:0;FT0=e?e.t0||0:0;FT1=e?e.t1||0:0;
+ ls.set('last',NAME);freeRender(true);st('Interwencja – jazda bez trasy. Naciśnij Start.');maybeResume();
+}
+function freeRender(fit){
+ const m=FT0?Math.round(((FT1||FT0)-FT0)/60000):0,tt=Math.floor(m/60)+':'+String(m%60).padStart(2,'0');
+ $('bd').textContent=fmt(FD);$('bt').textContent='Interwencja – zapis przejazdu';$('bs').textContent='Czas '+tt+' · punktów '+TRK.length;
+ $('ban').style.display='flex';$('eta').innerHTML='<b>'+fmt(FD)+'</b> <span>· czas '+tt+'</span>';$('nm').textContent='INTERWENCJA · zapis trasy przejazdu';
+ if(fit){done_.setLatLngs(TRK);if(TRK.length>1)map.fitBounds(L.polyline(TRK).getBounds(),{padding:[60,60]})}
+}
+function freeFix(lat,lng,ac){
+ if(ac>50)return st(`Słaby sygnał GPS (±${Math.round(ac)} m)`);
+ const now=Date.now(),L_=TRK.length?TRK[TRK.length-1]:null,d=L_?hav(L_,[lat,lng]):0;
+ if(!L_||d>=Math.max(10,ac*.6)){TRK.push([lat,lng]);FD+=d;if(!FT0)FT0=now;done_.addLatLng([lat,lng])}
+ FT1=now;st(`GPS ±${Math.round(ac)} m`);freeRender();saveTrack();
+ if(now-lastRep>10000){lastRep=now;report(true)}
 }
 
 /* ---------- tryb jazdy: menu chowa się, żeby było widać mapę ---------- */
@@ -633,13 +714,13 @@ $('ban').addEventListener('click',()=>{if(document.body.classList.contains('nav'
 $('bTrasy').onclick=showSel;
 $('selb').onclick=e=>{const r=e.target.closest('[data-n]');if(r){$('sel').style.display='none';autoLoad(r.dataset.n)}};
 $('selx').onclick=()=>$('sel').style.display='none';
-$('bStart').onclick=()=>{if(!route)return st('Brak trasy');watchId===null?startNav():stopNav()};
+$('bStart').onclick=()=>{if(!route&&!FREE)return st('Brak trasy');watchId===null?startNav():stopNav()};
 $('bVoice').onclick=()=>{voiceOn=!voiceOn;$('bVoice').textContent=voiceOn?'🔊':'🔇';if(voiceOn)say('Głos włączony');else speechSynthesis.cancel()};
 $('bFollow').onclick=()=>{follow=true;if(me.getLatLng().lat)map.setView(me.getLatLng(),Math.max(map.getZoom(),16))};
 $('bList').onclick=()=>{if(!route)return;buildList();render();$('lst').style.display='flex';const c=document.querySelector('.li.c');if(c)c.scrollIntoView({block:'center'})};
 $('bClose').onclick=()=>$('lst').style.display='none';
 $('bFind').onclick=()=>{if(!navigator.geolocation||!route)return;navigator.geolocation.getCurrentPosition(p=>onFix(p,true),e=>st(e.message),{enableHighAccuracy:true})};
-$('bReset').onclick=()=>{if(!route)return;if(!confirm('Wyzerować CAŁY zrealizowany postęp tej trasy? Tego nie da się cofnąć.'))return;ls.set('bak:'+NAME,{n:route.pts.length,I:covI,pos});covI=[];covVer++;lastFix=null;lastSeg=-1;doneSaid=false;off=0;setPos(0);syncSaid();saveState(true);render(true)};
+$('bReset').onclick=()=>{if(FREE){if(confirm('Wyzerować zapisany przebieg interwencji? Tego nie da się cofnąć.')){TRK=[];FD=0;FT0=FT1=0;done_.setLatLngs([]);saveTrack(true);freeRender()}return}if(!route)return;if(!confirm('Wyzerować CAŁY zrealizowany postęp tej trasy? Tego nie da się cofnąć.'))return;ls.set('bak:'+NAME,{n:route.pts.length,I:covI,pos});covI=[];covVer++;lastFix=null;lastSeg=-1;doneSaid=false;off=0;setPos(0);syncSaid();saveState(true);render(true)};
 map.on('dragstart',()=>follow=false);
 (function(){
  const q=new URLSearchParams(location.search).get('t')||location.hash.slice(1),last=ls.get('last');
