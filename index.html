@@ -124,10 +124,10 @@ const todoT=L.polyline([],{color:'#d93025',weight:4,opacity:.9,dashArray:'2 10'}
 const done_=L.polyline([],{color:'#188038',weight:8}).addTo(map);  /* przejechana: zielona */
 const acc=L.circle([0,0],{radius:0,color:'#4285f4',weight:1,fillOpacity:.12,interactive:false});
 const me=L.marker([0,0],{zIndexOffset:1000,interactive:false,icon:L.divIcon({className:'',iconSize:[36,36],iconAnchor:[18,18],html:'<div id="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#fff"/><path d="M12 3.5l6 14-6-3.2-6 3.2z" fill="#1a73e8"/></svg></div>'})});
-const VER=13;$('ver').textContent='wersja '+VER;
+const VER=14;$('ver').textContent='wersja '+VER;
 const V_KMH={w:12,t:25,d:25}; /* km/h: odśnieżanie, przejazd bez pracy, dojazd – tylko do szacowania czasu */
 let FREE=false,TRK=[],FD=0,FT0=0,FT1=0;
-let covI=[],TOT=0,BB=null,pos=0,covVer=0,lastVer=-1,lastSig='',lastSeg=-1,lastFix=null,lastSave=0,lastFixT=0,REP_OLD=false,doneSaid=false;const CC=new WeakMap();
+let covI=[],TOT=0,BB=null,pos=0,covVer=0,lastVer=-1,lastSig='',lastSeg=-1,lastFix=null,lastSave=0,lastFixT=0,REP_LVL=0,doneSaid=false;const CC=new WeakMap();
 let NAME='',stops=[],route=null,cum=[],cumT=[],segPts=[],prog={i:0,t:0},markers=[],follow=true,watchId=null,wake=null,voiceOn=true,said=[],stopSaid=[],lastKey='',off=0,vcount=-1;
 
 /* ---------- Supabase ---------- */
@@ -378,7 +378,9 @@ function startNav(resume){
  if(watchId!==null)return;
  if(FREE&&!resume&&TRK.length>1&&!(ls.get('run')||{}).active){ls.set('bak:INTERWENCJA',encTrack(20000));TRK=[];FD=0;FT0=FT1=0;done_.setLatLngs([]);saveTrack(true);freeRender()} /* nowy przejazd = nowy zapis */
  if(!resume)say('Nawigacja włączona')
- ls.set('run',{name:NAME,active:true});startWatch();
+ ls.set('run',{name:NAME,active:true});
+ { const ri=ls.get('runid');if(!resume||!ri||ri.route!==NAME)ls.set('runid',{id:DEV.slice(0,8)+'-'+Date.now().toString(36),started:new Date().toISOString(),route:NAME}) }
+ startWatch();
  $('bStart').textContent='■ Zakończ przejazd';$('bStart').className='btn r';follow=true;lock();navUI(true);if(!ls.get('hint')){ls.set('hint',1);toast('Dotknij paska na dole (albo podpowiedzi u góry), aby pokazać przyciski',true)}
 }
 function stopNav(){
@@ -552,6 +554,9 @@ async function act(a,d){
  if(a==='out'){token=null;viewLogin();return st('Wylogowano')}
  if(a==='edit')return editRoute(d.n);
  if(a==='live')return startLive();
+ if(a==='lday')return liveMode('day');
+ if(a==='lnow')return liveMode('now');
+ if(a==='ltoday'){LV.day=dstr(new Date());LV.sel=null;LV.fit=true;return pollLive()}
  if(a==='lback')return viewList();
  if(a==='del'){if(confirm('Usunąć trasę '+d.n+' z bazy?')){try{await sb('routes?name=eq.'+encodeURIComponent(d.n),{method:'DELETE'});toast('✔ Usunięto trasę „'+d.n+'”',true)}catch(e){st('Błąd: '+e.message)}viewList()}return}
  if(!ED)return;
@@ -574,7 +579,7 @@ function edAdd(ll){
 }
 $('bAdm').onclick=openAdm;$('aX').onclick=closeAdm;
 A.onclick=e=>{const a=e.target.closest('[data-a]');if(a)return act(a.dataset.a,a.dataset);const lv=e.target.closest('[data-k]');if(lv&&LV)return liveSel(lv.dataset.k);const r=e.target.closest('.er[data-i]');if(r&&ED)edSel(+r.dataset.i)};
-A.onchange=e=>{if(e.target.id==='pwk'&&STC)return pickList();if(e.target.id==='srv'){osrmBase=e.target.value.trim().replace(/\/$/,'');ls.set('srv',osrmBase)}else if(e.target.id==='file')newFromFile(e.target.files[0])};
+A.onchange=e=>{if(e.target.id==='dd'&&LV&&e.target.value){LV.day=e.target.value;LV.sel=null;LV.fit=true;return pollLive()}if(e.target.id==='pwk'&&STC)return pickList();if(e.target.id==='srv'){osrmBase=e.target.value.trim().replace(/\/$/,'');ls.set('srv',osrmBase)}else if(e.target.id==='file')newFromFile(e.target.files[0])};
 A.oninput=e=>{if(e.target.id==='pq'&&STC)return pickList();if(e.target.id==='en'&&ED&&!ED.special){ED.name=e.target.value;ED.dirty=true;const v=$('sv');if(v)v.innerHTML=svTxt()}};
 map.on('click',e=>{if(ED&&ED.add){ED.add=false;edAdd(e.latlng)}});
 
@@ -604,6 +609,42 @@ function pickAdd(g){
  ED.segs.push(...add);ED.dirty=true;pickCnt();toast('✔ Dodano na koniec planu: '+street+' ('+add.length+' odc.)',true);
 }
 
+/* ---------- przejazdy z doby (historia z tabeli runs) ---------- */
+const dstr=x=>x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');
+const hhmm=x=>new Date(x).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});
+function liveMode(m){
+ LV.mode=m;LV.sel=null;LV.fit=true;LV.rows=[];LV.runs=[];liveR.clearLayers();liveM.clearLayers();
+ clearInterval(LV.t);LV.t=setInterval(pollLive,m==='day'?10000:5000);if(m==='day'&&!LV.day)LV.day=dstr(new Date());
+ A.textContent='Ładowanie…';pollLive();
+}
+async function pollDay(){
+ if(!LV||LV.busy)return;LV.busy=true;
+ try{
+  const[y,m,d]=LV.day.split('-').map(Number),d0=new Date(y,m-1,d),d1=new Date(y,m-1,d+1);
+  const runs=await sb('runs?select=*&order=started_at.desc&started_at=gte.'+encodeURIComponent(d0.toISOString())+'&started_at=lt.'+encodeURIComponent(d1.toISOString()));
+  if(!LV)return;LV.runs=runs;
+  LV.rows=runs.map(x=>({id:x.run_id,route:x.route,lat:x.lat,lng:x.lng,done_km:x.done_km,total_km:x.total_km,active:x.active,cov:x.cov,updated_at:x.last_at,i:0,t:0}));
+  if(!LV.sel||!LV.rows.find(r=>r.id===LV.sel))LV.sel=LV.rows.length?LV.rows[0].id:null;
+  dayRender();await liveDraw();
+ }catch(e){
+  if(/JWT expired|PGRST30[123]/i.test(e.message)){token=null;viewLogin();st('Sesja wygasła – zaloguj się ponownie')}
+  else if(LV){clearInterval(LV.t);A.innerHTML='<div class="tb"><button class="btn" data-a="lnow">← Na żywo</button></div><p><b>Nie można odczytać przejazdów z doby:</b><br>'+esc(e.message)+'</p><small>Sprawdź w Supabase, czy istnieje tabela runs, czy dyspozytor ma do niej uprawnienie SELECT i czy uruchomiono aktualny kod SQL.</small>'}
+ }
+ if(LV)LV.busy=false;
+}
+function dayRender(){
+ const sc=A.scrollTop,now=Date.now(),R=LV.runs,f=x=>String(+(+x||0).toFixed(1)).replace('.',',');
+ const fin=R.filter(r=>!r.active).length,lost=R.filter(r=>r.active&&now-new Date(r.last_at)>600000).length,act=R.length-fin-lost,km=R.reduce((a,r)=>a+(+r.done_km||0),0);
+ A.innerHTML=`<div class="tb"><button class="btn" data-a="lnow">← Na żywo</button><input type="date" id="dd" value="${LV.day}" style="flex:1;min-width:130px;padding:8px;font-size:15px;border:1px solid #dadce0;border-radius:8px"><button class="btn" data-a="ltoday">Dziś</button></div>`+
+ `<small>Rozpoczęte: <b>${R.length}</b> · zakończone: <b>${fin}</b> · w trakcie: <b>${act}</b>${lost?` · bez zakończenia: <b>${lost}</b>`:''} · razem ${f(km)} km</small>`+
+ (R.length?R.map(r=>{
+  const stale=r.active&&now-new Date(r.last_at)>600000,pct=r.total_km>0?Math.min(100,Math.round(100*r.done_km/r.total_km)):null;
+  const stt=!r.active?'✔ zakończona':stale?'⚠ bez zakończenia (ostatni sygnał '+hhmm(r.last_at)+')':'▶ w trakcie';
+  const endT=r.active?(stale?hhmm(r.last_at)+'?':'…'):hhmm(r.ended_at||r.last_at),mins=Math.round(((r.active&&!stale?now:new Date(r.ended_at||r.last_at))-new Date(r.started_at))/60000);
+  return `<div class="lv${r.run_id===LV.sel?' s':''}" data-k="${esc(r.run_id)}"><div><strong>${esc(r.route)}</strong> · ${hhmm(r.started_at)} → ${endT}</div>${pct!==null?`<div class="pb"><div style="width:${pct}%"></div></div>`:''}<small>${stt} · ${Math.floor(mins/60)}:${String(mins%60).padStart(2,'0')} h · ${pct!==null?pct+'% · ':''}${f(r.done_km)}${r.total_km>0?' / '+f(r.total_km):''} km</small></div>`}).join(''):'<p>Brak przejazdów w tej dobie.</p>');
+ A.scrollTop=sc;
+}
+
 /* ---------- raportowanie pozycji kierowcy ---------- */
 const DEV=(()=>{let d=ls.get('dev');if(!d){d=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():String(Math.random()).slice(2)+Date.now();ls.set('dev',d)}return d})();
 let lastRep=0,lastPos=null;
@@ -611,8 +652,9 @@ function report(active){ /* wysyła postęp do bazy (funkcja report_position); b
  if(!lastPos||!NAME||(!route&&!FREE))return;
  const b=FREE?{p_id:DEV,p_driver:'Kierowca',p_route:'INTERWENCJA',p_i:0,p_t:0,p_lat:lastPos[0],p_lng:lastPos[1],p_done:Math.round(FD/10)/100,p_total:0,p_active:!!active}
   :{p_id:DEV,p_driver:'Kierowca',p_route:NAME,p_i:prog.i,p_t:+prog.t.toFixed(3),p_lat:lastPos[0],p_lng:lastPos[1],p_done:Math.round(covLen(covI)/10)/100,p_total:Math.round(TOT/10)/100,p_active:!!active};
- if(!REP_OLD)b.p_cov=FREE?encTrack(1500):covI.map(x=>[Math.round(x[0]),Math.round(x[1])]);
- sb('rpc/report_position',{method:'POST',body:JSON.stringify(b)}).catch(e=>{if(!REP_OLD&&/PGRST202|Could not find/.test(e.message))REP_OLD=true});
+ const ri=ls.get('runid');if(REP_LVL<1&&ri){b.p_run=ri.id;b.p_started=ri.started}
+ if(REP_LVL<2)b.p_cov=FREE?encTrack(1500):covI.map(x=>[Math.round(x[0]),Math.round(x[1])]);
+ sb('rpc/report_position',{method:'POST',body:JSON.stringify(b)}).catch(e=>{if(REP_LVL<2&&/PGRST202|Could not find/.test(e.message))REP_LVL++});
 }
 setInterval(()=>{if(watchId!==null&&(route||FREE)&&Date.now()-lastRep>20000){lastRep=Date.now();report(true)}},10000);
 
@@ -623,14 +665,14 @@ const ago=x=>x<60?Math.round(x)+' s temu':x<3600?Math.round(x/60)+' min temu':Ma
 function startLive(){
  stopLive();[cas,done_,todo,todoT].forEach(l=>l.remove());markers.forEach(m=>m.remove());markers=[];
  liveR.addTo(map);liveM.addTo(map);$('at').textContent='Na żywo';
- LV={rows:[],sel:null,cache:{},fit:true,busy:false,draw:0};pollLive();LV.t=setInterval(pollLive,5000);
+ LV={rows:[],sel:null,cache:{},fit:true,busy:false,draw:0,mode:'now',day:null,runs:[]};pollLive();LV.t=setInterval(pollLive,5000);
 }
 function stopLive(){
  if(!LV)return;clearInterval(LV.t);LV=null;liveR.clearLayers();liveM.clearLayers();map.removeLayer(liveR);map.removeLayer(liveM);
  [cas,done_,todo,todoT].forEach(l=>l.addTo(map));if(route){drawStops(false);render(true)}else if(FREE)freeRender(true)
 }
 async function pollLive(){
- if(!LV||LV.busy)return;LV.busy=true;
+ if(!LV||LV.busy)return;if(LV.mode==='day')return pollDay();LV.busy=true;
  try{
   const rows=await sb('live?select=*&order=updated_at.desc&updated_at=gte.'+encodeURIComponent(new Date(Date.now()-3*3600e3).toISOString()));
   if(!LV)return;LV.rows=rows;if(!LV.sel||!rows.find(r=>r.id===LV.sel))LV.sel=rows.length?rows[0].id:null;
@@ -638,10 +680,10 @@ async function pollLive(){
  }catch(e){if(/JWT expired|PGRST30[123]/i.test(e.message)){token=null;viewLogin();st('Sesja wygasła – zaloguj się ponownie')}else if(LV){clearInterval(LV.t);A.innerHTML='<div class="tb"><button class="btn" data-a="lback">← Trasy</button></div><p><b>Nie można odczytać danych „na żywo”:</b><br>'+esc(e.message)+'</p><small>Sprawdź w Supabase, czy istnieje tabela live i czy dyspozytor ma do niej uprawnienie SELECT.</small>'}}
  if(LV)LV.busy=false;
 }
-function liveSel(id){LV.sel=id;LV.fit=true;liveDraw();liveRender()}
+function liveSel(id){LV.sel=id;LV.fit=true;liveDraw();LV.mode==='day'?dayRender():liveRender()}
 function liveRender(){
  const sc=A.scrollTop,now=Date.now(),ids={};LV.rows.slice().sort((a,b)=>a.id<b.id?-1:1).forEach(r=>{(ids[r.route]=ids[r.route]||[]).push(r.id)});
- A.innerHTML=`<div class="tb"><button class="btn" data-a="lback">← Trasy</button><span style="align-self:center;font-size:12px;color:#5f6368">odświeżanie co 5 s · ${new Date().toLocaleTimeString('pl-PL')}</span></div>`+
+ A.innerHTML=`<div class="tb"><button class="btn" data-a="lback">← Trasy</button><button class="btn p" data-a="lday">📅 Przejazdy z doby</button><span style="align-self:center;font-size:12px;color:#5f6368">odświeżanie co 5 s · ${new Date().toLocaleTimeString('pl-PL')}</span></div>`+
  (LV.rows.length?LV.rows.map(r=>{
   const iv=r.route==='INTERWENCJA'&&!(r.total_km>0),age=(now-new Date(r.updated_at))/1000,pct=r.total_km>0?Math.min(100,Math.round(100*r.done_km/r.total_km)):0;
   const sx=!r.active?(pct>=99?'✔ ukończył':'⏹ zakończył'):age>120?'🟠 brak sygnału':'🟢 w trasie',f=x=>String(x).replace('.',',');
@@ -651,7 +693,7 @@ function liveRender(){
 }
 async function liveDraw(){
  const my=++LV.draw;liveM.clearLayers();const now=Date.now();
- LV.rows.forEach(r=>{if(r.lat==null)return;const age=(now-new Date(r.updated_at))/1000,c=!r.active?' off':age>120?' w':'';
+ LV.rows.forEach(r=>{if(r.lat==null)return;if(LV.mode==='day'&&!(r.active||r.id===LV.sel))return;const age=(now-new Date(r.updated_at))/1000,c=!r.active?' off':age>120?' w':'';
   L.marker([r.lat,r.lng],{icon:L.divIcon({className:'',iconSize:[18,18],html:`<div class="dot${c}${r.id===LV.sel?' s':''}"></div>`})}).on('click',()=>liveSel(r.id)).addTo(liveM)});
  const r=LV.rows.find(x=>x.id===LV.sel);if(!r)return;
  if(r.route==='INTERWENCJA'&&!(r.total_km>0)){ /* przejazd bez trasy: zielony ślad = gdzie pojazd już był */
