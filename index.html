@@ -124,7 +124,7 @@ const todoT=L.polyline([],{color:'#d93025',weight:4,opacity:.9,dashArray:'2 10'}
 const done_=L.polyline([],{color:'#188038',weight:8}).addTo(map);  /* przejechana: zielona */
 const acc=L.circle([0,0],{radius:0,color:'#4285f4',weight:1,fillOpacity:.12,interactive:false});
 const me=L.marker([0,0],{zIndexOffset:1000,interactive:false,icon:L.divIcon({className:'',iconSize:[36,36],iconAnchor:[18,18],html:'<div id="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#fff"/><path d="M12 3.5l6 14-6-3.2-6 3.2z" fill="#1a73e8"/></svg></div>'})});
-const VER=14;$('ver').textContent='wersja '+VER;
+const VER=15;$('ver').textContent='wersja '+VER;
 const V_KMH={w:12,t:25,d:25}; /* km/h: odśnieżanie, przejazd bez pracy, dojazd – tylko do szacowania czasu */
 let FREE=false,TRK=[],FD=0,FT0=0,FT1=0;
 let covI=[],TOT=0,BB=null,pos=0,covVer=0,lastVer=-1,lastSig='',lastSeg=-1,lastFix=null,lastSave=0,lastFixT=0,REP_LVL=0,doneSaid=false;const CC=new WeakMap();
@@ -507,7 +507,7 @@ function edRender(sc){
  $('at').textContent='Edycja trasy';
  const tot=ED.segs.reduce((a,s)=>a+clen(s.co),0);
  A.innerHTML=(token?'':'<div class="tb"><input type="text" id="em" placeholder="e-mail"><input type="password" id="pw" placeholder="hasło"><button class="btn p" data-a="login">🔑 Zaloguj ponownie</button></div>')+
- `<input type="text" id="en" value="${esc(ED.name)}" placeholder="Nazwa trasy" ${ED.special?'readonly':''}><div class="tb"><button class="btn p" data-a="save">💾 Zapisz</button><button class="btn" data-a="undo">↶ Cofnij</button>${ED.special?'<button class="btn p" data-a="pick">📚 Dodaj ulice z innych tras</button>':''}<button class="btn${ED.add?' p':''}" data-a="add">➕ Dodaj krok ${ED.sel>=0?'po #'+(ED.sel+1):'na końcu'}</button><button class="btn" data-a="back">← Lista tras</button></div><div id="sv">${svTxt()}</div>${ED.special&&!ED.segs.length?'<p>Plan jest pusty – kierowca jedzie bez trasy (zapis przebiegu). Dodaj ulice z innych tras albo zapisz pusty plan, aby go wyczyścić.</p>':''}<small>${ED.segs.length} kroków · ${fmt(tot)}${ED.add?' · <b>kliknij miejsce na mapie</b>':''}</small>`+
+ `<input type="text" id="en" value="${esc(ED.name)}" placeholder="Nazwa trasy" ${ED.special?'readonly':''}><div class="tb"><button class="btn p" data-a="save">💾 Zapisz</button><button class="btn" data-a="undo">↶ Cofnij</button><button class="btn" data-a="opt">⚙ Optymalizuj kolejność</button>${ED.special?'<button class="btn p" data-a="pick">📚 Dodaj ulice z innych tras</button>':''}<button class="btn${ED.add?' p':''}" data-a="add">➕ Dodaj krok ${ED.sel>=0?'po #'+(ED.sel+1):'na końcu'}</button><button class="btn" data-a="back">← Lista tras</button></div><div id="sv">${svTxt()}</div>${ED.special&&!ED.segs.length?'<p>Plan jest pusty – kierowca jedzie bez trasy (zapis przebiegu). Dodaj ulice z innych tras albo zapisz pusty plan, aby go wyczyścić.</p>':''}<small>${ED.segs.length} kroków · ${fmt(tot)}${ED.add?' · <b>kliknij miejsce na mapie</b>':''}</small>`+
  ED.segs.map((s,i)=>`<div class="er${i===ED.sel?' s':''}" data-i="${i}"><i>${i+1}</i><button class="ty ${s.t}" data-a="tog" data-i="${i}">${s.t==='w'?'Odśn.':s.t==='d'?'Dojazd':'Przejazd'}</button><span>${esc(s.street)}${s.auto?(s.co.length===2?' <small>(auto – prosta linia)</small>':' <small>(auto)</small>'):''}</span><em>${fmt(clen(s.co))}</em><b data-a="up" data-i="${i}">↑</b><b data-a="dn" data-i="${i}">↓</b><b data-a="rm" data-i="${i}">🗑</b></div>`+gapRow(i)).join('');
  if(sc){const e=A.querySelector('.er.s');if(e)e.scrollIntoView({block:'nearest'})}
 }
@@ -563,6 +563,7 @@ async function act(a,d){
  if(a==='tog')return edDo(()=>{const s=ED.segs[i];s.t=s.t==='w'?'t':'w';s.type=TL[s.t];delete s.auto});
  if(a==='up'&&i>0)return edDo(()=>{[ED.segs[i-1],ED.segs[i]]=[ED.segs[i],ED.segs[i-1]];ED.sel=i-1});
  if(a==='dn'&&i<ED.segs.length-1)return edDo(()=>{[ED.segs[i+1],ED.segs[i]]=[ED.segs[i],ED.segs[i+1]];ED.sel=i+1});
+ if(a==='opt')return edOptimize();
  if(a==='pick')return viewPick();
  if(a==='pback')return edRender();
  if(a==='padd')return pickAdd(d.g);
@@ -582,6 +583,79 @@ A.onclick=e=>{const a=e.target.closest('[data-a]');if(a)return act(a.dataset.a,a
 A.onchange=e=>{if(e.target.id==='dd'&&LV&&e.target.value){LV.day=e.target.value;LV.sel=null;LV.fit=true;return pollLive()}if(e.target.id==='pwk'&&STC)return pickList();if(e.target.id==='srv'){osrmBase=e.target.value.trim().replace(/\/$/,'');ls.set('srv',osrmBase)}else if(e.target.id==='file')newFromFile(e.target.files[0])};
 A.oninput=e=>{if(e.target.id==='pq'&&STC)return pickList();if(e.target.id==='en'&&ED&&!ED.special){ED.name=e.target.value;ED.dirty=true;const v=$('sv');if(v)v.innerHTML=svTxt()}};
 map.on('click',e=>{if(ED&&ED.add){ED.add=false;edAdd(e.latlng)}});
+
+/* ---------- optymalizacja kolejności odśnieżania (każda ulica tylko w swoim kierunku) ---------- */
+async function osrmMatrix(P,Q){ /* D[i][k] = odległość [m] i T[i][k] = czas [s] dojazdu po drogach: P[i] -> Q[k] */
+ const base=osrmBase.replace(/\/$/,''),CH=45,D=P.map(()=>Array(Q.length).fill(0)),T=P.map(()=>Array(Q.length).fill(0));let fb=false;
+ for(let a=0;a<P.length;a+=CH)for(let b=0;b<Q.length;b+=CH){
+  const ps=P.slice(a,a+CH),qs=Q.slice(b,b+CH),co=ps.concat(qs).map(x=>x[1]+','+x[0]).join(';');
+  const url=`${base}/table/v1/driving/${co}?sources=${ps.map((_,i)=>i).join(';')}&destinations=${qs.map((_,i)=>ps.length+i).join(';')}&annotations=duration,distance`;
+  let j=null;
+  for(let t=0;t<3&&!j;t++){try{const c=new AbortController(),tm=setTimeout(()=>c.abort(),15000);const d=await(await fetch(url,{signal:c.signal})).json();clearTimeout(tm);if(d.code==='Ok'&&d.distances&&d.durations)j=d}catch(e){}if(!j)await sleep(1000)}
+  for(let i=0;i<ps.length;i++)for(let k=0;k<qs.length;k++){
+   let d=j&&j.distances[i][k],t=j&&j.durations[i][k];
+   if(d==null||t==null){d=hav(ps[i],qs[k])*1.4;t=d/8;fb=true}
+   D[a+i][b+k]=d;T[a+i][b+k]=t}
+  await sleep(250);
+ }
+ return{D,T,fb};
+}
+function solveATSP(C,loop,ms){ /* węzły 1..n = odcinki (kierunek stały), 0 = baza; C[i][j] = koszt dojazdu od końca i do początku j */
+ const n=C.length-1;if(n<2)return Array.from({length:n},(_,i)=>i+1);
+ const e=(a,b)=>b===0?(loop?C[a][0]:0):C[a][b];
+ const cost=o=>{let x=0,a=0;for(const b of o){x+=e(a,b);a=b}return x+e(a,0)};
+ const nn=()=>{const u=new Set(Array.from({length:n},(_,i)=>i+1)),o=[];let a=0;while(u.size){let b=-1,bd=1e18;for(const j of u)if(C[a][j]<bd){bd=C[a][j];b=j}o.push(b);u.delete(b);a=b}return o};
+ const ls=o=>{ /* przenoszenie fragmentów 1-3 odcinków bez odwracania kierunku */
+  const p=[0,...o,0];let imp=true;
+  while(imp){imp=false;
+   for(let L=1;L<=3&&!imp;L++)for(let i=1;i+L<=p.length-1&&!imp;i++){
+    const s0=p[i],sL=p[i+L-1],pre=p[i-1],nx=p[i+L],rg=e(pre,s0)+e(sL,nx)-e(pre,nx);
+    for(let j=0;j<p.length-1;j++){
+     if(j>=i-1&&j<=i+L-1)continue;
+     if(e(p[j],s0)+e(sL,p[j+1])-e(p[j],p[j+1])<rg-1e-6){const seg=p.splice(i,L);p.splice((j>i?j-L:j)+1,0,...seg);imp=true;break}
+    }}
+  }
+  return p.slice(1,-1)};
+ let best=ls(nn()),bc=cost(best),cur=best.slice(),cc=bc;const t0=Date.now();
+ while(n>=4&&Date.now()-t0<ms){
+  const a=1+Math.floor(Math.random()*(n-3)),b=a+1+Math.floor(Math.random()*(n-a-2)),c=b+1+Math.floor(Math.random()*(n-b-1));
+  const cand=ls(cur.slice(0,a).concat(cur.slice(b,c),cur.slice(a,b),cur.slice(c))),x=cost(cand);
+  if(x<cc-1e-6||Math.random()<.03){cur=cand;cc=x}if(x<bc-1e-6){best=cand.slice();bc=x}
+ }
+ return best;
+}
+async function edOptimize(){
+ if(!ED||ED.busy)return;
+ const W=[];ED.segs.forEach((g,i)=>{if(g.t==='w')W.push(i)});
+ if(W.length<3)return st('Za mało odcinków odśnieżania do optymalizacji (min. 3)');
+ ED.busy=true;
+ try{
+  const depot=S_(ED.segs[0]),loop=hav(E_(ED.segs[ED.segs.length-1]),depot)<30;
+  const ends=[depot].concat(W.map(i=>E_(ED.segs[i]))),starts=[depot].concat(W.map(i=>S_(ED.segs[i])));
+  st('Pobieranie odległości po drogach (OSRM)…');await sleep(30);
+  const M=await osrmMatrix(ends,starts);
+  const C=M.D.map((r,i)=>r.map((d,j)=>d+8*M.T[i][j])); /* koszt = metry + 8 m na każdą sekundę (równa waga dystansu i czasu) */
+  st('Szukanie najlepszej kolejności…');await sleep(50);
+  const cur=W.map((_,k)=>k+1),opt=solveATSP(C,loop,2500);
+  const km=o=>{let x=M.D[0][o[0]];for(let k=0;k+1<o.length;k++)x+=M.D[o[k]][o[k+1]];return x+(loop?M.D[o[o.length-1]][0]:0)};
+  const before=km(cur),after=km(opt),gain=before>0?Math.round(100*(before-after)/before):0;
+  if(after>=before*0.99){st('Obecna kolejność jest już prawie optymalna – bez zmian');ED.busy=false;return}
+  const msg=`Optymalizacja kolejności (${W.length} odcinków odśnieżania, każdy tylko w swoim kierunku):\nprzejazdy bez pracy ok. ${fmt(before)} → ${fmt(after)} (−${gain}%)${M.fb?'\n\nUWAGA: serwer routingu nie odpowiedział w całości – część odległości jest przybliżona.':''}\n\nZastosować? Zmianę można cofnąć przyciskiem ↶.`;
+  if(!confirm(msg)){ED.busy=false;st('');return}
+  STR=0;const out=[];let prev=depot;
+  for(let k=0;k<opt.length;k++){
+   const g=ED.segs[W[opt[k]-1]];
+   if(hav(prev,S_(g))>8){st(`Wyznaczanie dojazdów ${k+1}/${opt.length}…`);const r=await osrm(prev,S_(g));out.push({t:k===0?'d':'t',type:k===0?TL.d:TL.t,street:r.street,co:r.co});await sleep(150)}
+   out.push(g);prev=E_(g);
+  }
+  if(loop&&hav(prev,depot)>8){const r=await osrm(prev,depot);out.push({t:'d',type:TL.d,street:r.street,co:r.co})}
+  const tr=a=>a.filter(g=>g.t!=='w').reduce((x,g)=>x+clen(g.co),0),all=a=>a.reduce((x,g)=>x+clen(g.co),0),t0=tr(ED.segs),t1=tr(out),a0=all(ED.segs),a1=all(out);
+  ED.undo.push(JSON.stringify(ED.segs));if(ED.undo.length>15)ED.undo.shift();
+  ED.segs=out;ED.sel=-1;ED.dirty=true;edDraw();edRender();
+  toast(`✔ Zoptymalizowano: przejazdy bez pracy ${fmt(t0)} → ${fmt(t1)}, trasa razem ${fmt(a0)} → ${fmt(a1)}. Zapisz, aby kierowcy dostali zmianę.${STR?' (część dojazdów to proste linie – sprawdź na mapie)':''}`,true);
+ }catch(e){st('Błąd optymalizacji: '+e.message)}
+ ED.busy=false;
+}
 
 /* ---------- wybór ulic z innych tras (plan INTERWENCJI) ---------- */
 let STC=null;
