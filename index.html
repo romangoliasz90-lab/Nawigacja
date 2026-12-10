@@ -32,7 +32,7 @@ input[type=file]{display:none}
 #adm{position:absolute;left:0;right:0;bottom:0;height:52vh;z-index:1500;background:#fff;display:none;flex-direction:column;border-radius:18px 18px 0 0;box-shadow:0 -2px 14px #0005}
 #ah{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid #dadce0}#as{flex:1;font-size:12px;color:#5f6368;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #ab{overflow:auto;flex:1;padding:8px 14px}
-.adm #bot,.adm #ban,.adm #fabs,.adm #bAdm{display:none}.adm #adm{display:flex}
+.adm #bot,.adm #ban,.adm #fabs,.adm #bAdm{display:none !important} /* !important: pas podpowiedzi ma styl inline i inaczej zostawał nad panelem */.adm #adm{display:flex}
 @media(min-width:900px){#adm{left:auto;top:0;width:430px;height:100%;border-radius:0}}
 #ab input[type=text],#ab input[type=password]{width:100%;padding:9px;margin:4px 0;font-size:15px;border:1px solid #dadce0;border-radius:8px}
 .er{display:flex;gap:6px;align-items:center;padding:7px 4px;border-bottom:1px solid #f1f3f4;font-size:13px}.er.s{background:#e8f0fe}
@@ -100,6 +100,7 @@ body.free #ar,body.free #bList,body.free #bFind{display:none}
 #cs{font-size:clamp(17px,5.2vw,23px);font-weight:800;line-height:1.1;margin-bottom:5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}#cs:empty{display:none}
 #cs .tg{font-size:11px;font-weight:800;letter-spacing:.4px;padding:2px 7px;border-radius:6px;background:#d93025;color:#fff}#cs .tg.t{background:#5f6368}
 @media (orientation:landscape) and (max-height:520px){#cs{font-size:18px;margin-bottom:2px}}
+.rb{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:10px;background:#fef0cd;color:#b06000;font-weight:700;font-size:13px}
 </style></head><body>
 <div id="map"></div>
 <div id="ban"><svg id="ar" viewBox="0 0 24 24"><path d="M12 2l8 9h-5.5v11h-5V11H4z"/></svg><div><div id="cs"></div><div id="bd">—</div><div id="bt"></div><div id="bs"></div><div id="bw"></div></div></div>
@@ -135,7 +136,7 @@ const todoT=L.polyline([],{color:'#d93025',weight:4,opacity:.9,dashArray:'2 10'}
 const done_=L.polyline([],{color:'#188038',weight:8}).addTo(map);  /* przejechana: zielona */
 const acc=L.circle([0,0],{radius:0,color:'#4285f4',weight:1,fillOpacity:.12,interactive:false});
 const me=L.marker([0,0],{zIndexOffset:1000,interactive:false,icon:L.divIcon({className:'',iconSize:[36,36],iconAnchor:[18,18],html:'<div id="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#fff"/><path d="M12 3.5l6 14-6-3.2-6 3.2z" fill="#1a73e8"/></svg></div>'})});
-const VER=18;$('ver').textContent='wersja '+VER;
+const VER=20;$('ver').textContent='wersja '+VER;
 const V_KMH={w:12,t:25,d:25}; /* km/h: odśnieżanie, przejazd bez pracy, dojazd – tylko do szacowania czasu */
 let FREE=false,TRK=[],FD=0,FT0=0,FT1=0;
 let covI=[],TOT=0,BB=null,pos=0,covVer=0,lastVer=-1,lastSig='',lastSeg=-1,lastFix=null,lastSave=0,lastFixT=0,REP_LVL=0,doneSaid=false;const CC=new WeakMap();
@@ -155,6 +156,7 @@ async function login(){
   const d=await r.json();if(!r.ok)return st('Logowanie nieudane');token=d.access_token;st('Zalogowano jako dyspozytor');ED?edRender():viewList()}
  catch(e){st('Błąd logowania: '+e.message)}
 }
+let PROG={};
 const IV_BTN='<button class="rt iv" data-n="INTERWENCJA"><span class="rn">INTERWENCJA</span><span class="rm">ulice zadane przez dyspozytora albo jazda bez trasy</span><span class="ra">›</span></button>';
 async function showSel(){
  $('sel').style.display='flex';$('selx').style.display=route?'block':'none';
@@ -163,7 +165,8 @@ async function showSel(){
  try{rows=await sb('routes?select=name,points,km&order=name');ls.set('list',rows)}
  catch(e){rows=ls.get('list');offl=true}
  rows=(rows||[]).filter(r=>r.name!=='INTERWENCJA');
- $('selb').innerHTML=IV_BTN+(offl?'<div class="note">Brak połączenia z bazą – pokazuję ostatnio pobraną listę.</div>':'')+(rows&&rows.length?rows.map(r=>`<button class="rt" data-n="${esc(r.name)}"><span class="rn">${esc(r.name)}</span><span class="rm">${r.points} kroków · ${String(r.km).replace('.',',')} km</span><span class="ra">›</span></button>`).join(''):'<div class="note">Brak tras w bazie.</div>');
+ PROG={};try{const pr=await sb('rpc/route_progress',{method:'POST',body:'{}'});(pr||[]).forEach(x=>{if(x.total_km>0&&x.done_km<x.total_km*.99)PROG[x.route]=x})}catch(e){}
+ $('selb').innerHTML=IV_BTN+(offl?'<div class="note">Brak połączenia z bazą – pokazuję ostatnio pobraną listę.</div>':'')+(rows&&rows.length?rows.map(r=>`<button class="rt" data-n="${esc(r.name)}"><span class="rn">${esc(r.name)}</span><span class="rm">${r.points} kroków · ${String(r.km).replace('.',',')} km${PROG[r.name]?`<span class="rb">${PROG[r.name].active&&Date.now()-new Date(PROG[r.name].last_at)<600000?'w trakcie':'nieukończona'}: ${Math.round(100*PROG[r.name].done_km/PROG[r.name].total_km)}%</span>`:''}</span><span class="ra">›</span></button>`).join(''):'<div class="note">Brak tras w bazie.</div>');
 }
 async function autoLoad(name){
  if(watchId!==null&&name!==NAME){report(false);navigator.geolocation.clearWatch(watchId);watchId=null;ls.set('run',{name:NAME,active:false});navUI(false);$('bStart').textContent='▶ Start';$('bStart').className='btn p'}
@@ -172,7 +175,7 @@ async function autoLoad(name){
  let d=null;
  try{const r=await sb('routes?select=stops,route&name=eq.'+encodeURIComponent(name));
   if(r.length)d=r[0];else{if(name==='INTERWENCJA'){ls.set('data:INTERWENCJA','');return loadFree()}if(ls.get('last')===name)ls.set('last','');st('Nie znaleziono trasy '+name);return showSel()}}catch(e){}
- if(d){applyData(d);ls.set('last',name);st('Trasa wczytana. Naciśnij Start.');return maybeResume()}
+ if(d){applyData(d);ls.set('last',name);st('Trasa wczytana. Naciśnij Start.');await offerContinue();return maybeResume()}
  const c=ls.get('data:'+name);
  if(c){applyData(c);ls.set('last',name);st('Brak połączenia – zapisana trasa z telefonu');maybeResume()}else if(name==='INTERWENCJA')loadFree();else st('Nie udało się pobrać trasy '+name);
 }
@@ -440,12 +443,12 @@ function startNav(resume){
  if(FREE&&!resume&&TRK.length>1&&!(ls.get('run')||{}).active){ls.set('bak:INTERWENCJA',encTrack(20000));TRK=[];FD=0;FT0=FT1=0;done_.setLatLngs([]);saveTrack(true);freeRender()} /* nowy przejazd = nowy zapis */
  if(!resume)say('Nawigacja włączona')
  ls.set('run',{name:NAME,active:true});
- { const ri=ls.get('runid');if(!resume||!ri||ri.route!==NAME)ls.set('runid',{id:DEV.slice(0,8)+'-'+Date.now().toString(36),started:new Date().toISOString(),route:NAME}) }
+ { const ri=ls.get('runid');if(!resume||!ri||ri.route!==NAME)ls.set('runid',{id:DEV.slice(0,8)+'-'+Date.now().toString(36),started:new Date().toISOString(),route:NAME,base:FREE?0:Math.round(covLen(covI)/10)/100}) }
  startWatch();
  $('bStart').textContent='■ Zakończ przejazd';$('bStart').className='btn r';follow=true;lock();navUI(true);if(!ls.get('hint')){ls.set('hint',1);toast('Dotknij paska na dole (albo podpowiedzi u góry), aby pokazać przyciski',true)}
 }
 function stopNav(){
- if(!confirm('Zakończyć przejazd? Zrealizowane odcinki zostają zapamiętane, a jazdę wznowisz przyciskiem Start.'))return;
+ {const pc=route?Math.round(100*covLen(covI)/TOT):null;if(!confirm(pc===null?'Zakończyć przejazd? Zapisany ślad zostaje w telefonie.':`Zakończyć przejazd? Zrealizowano ${pc}%.${pc<99?' Kolejny kierowca będzie mógł kontynuować od tego miejsca.':''} Jazdę możesz też wznowić przyciskiem Start.`))return}
  report(false);navigator.geolocation.clearWatch(watchId);watchId=null;try{wake&&wake.release()}catch(e){}
  ls.set('run',{name:NAME,active:false});saveState(true);navUI(false);$('bStart').textContent='▶ Start (wznów)';$('bStart').className='btn p';st('Przejazd zakończony – postęp zapamiętany')
 }
@@ -771,27 +774,61 @@ async function pollDay(){
 }
 function dayRender(){
  const sc=A.scrollTop,now=Date.now(),R=LV.runs,f=x=>String(+(+x||0).toFixed(1)).replace('.',',');
- const fin=R.filter(r=>!r.active).length,lost=R.filter(r=>r.active&&now-new Date(r.last_at)>600000).length,act=R.length-fin-lost,km=R.reduce((a,r)=>a+(+r.done_km||0),0);
+ const fin=R.filter(r=>!r.active).length,lost=R.filter(r=>r.active&&now-new Date(r.last_at)>600000).length,act=R.length-fin-lost,km=R.reduce((a,r)=>a+Math.max(0,(+r.done_km||0)-(+r.base_km||0)),0);
  A.innerHTML=`<div class="tb"><button class="btn" data-a="lnow">← Na żywo</button><input type="date" id="dd" value="${LV.day}" style="flex:1;min-width:130px;padding:8px;font-size:15px;border:1px solid #dadce0;border-radius:8px"><button class="btn" data-a="ltoday">Dziś</button></div>`+
  `<small>Rozpoczęte: <b>${R.length}</b> · zakończone: <b>${fin}</b> · w trakcie: <b>${act}</b>${lost?` · bez zakończenia: <b>${lost}</b>`:''} · razem ${f(km)} km</small>`+
  (R.length?R.map(r=>{
   const stale=r.active&&now-new Date(r.last_at)>600000,pct=r.total_km>0?Math.min(100,Math.round(100*r.done_km/r.total_km)):null;
   const stt=!r.active?'✔ zakończona':stale?'⚠ bez zakończenia (ostatni sygnał '+hhmm(r.last_at)+')':'▶ w trakcie';
   const endT=r.active?(stale?hhmm(r.last_at)+'?':'…'):hhmm(r.ended_at||r.last_at),mins=Math.round(((r.active&&!stale?now:new Date(r.ended_at||r.last_at))-new Date(r.started_at))/60000);
-  return `<div class="lv${r.run_id===LV.sel?' s':''}" data-k="${esc(r.run_id)}"><div><strong>${esc(r.route)}</strong> · ${hhmm(r.started_at)} → ${endT}</div>${pct!==null?`<div class="pb"><div style="width:${pct}%"></div></div>`:''}<small>${stt} · ${Math.floor(mins/60)}:${String(mins%60).padStart(2,'0')} h · ${pct!==null?pct+'% · ':''}${f(r.done_km)}${r.total_km>0?' / '+f(r.total_km):''} km</small></div>`}).join(''):'<p>Brak przejazdów w tej dobie.</p>');
+  return `<div class="lv${r.run_id===LV.sel?' s':''}" data-k="${esc(r.run_id)}"><div><strong>${esc(r.route)}</strong> · ${hhmm(r.started_at)} → ${endT}${r.base_km>0&&r.total_km>0?` <small>(kontynuacja od ${Math.round(100*r.base_km/r.total_km)}%)</small>`:''}</div>${pct!==null?`<div class="pb"><div style="width:${pct}%"></div></div>`:''}<small>${stt} · ${Math.floor(mins/60)}:${String(mins%60).padStart(2,'0')} h · ${pct!==null?pct+'% · ':''}${f(r.done_km)}${r.total_km>0?' / '+f(r.total_km):''} km</small></div>`}).join(''):'<p>Brak przejazdów w tej dobie.</p>');
  A.scrollTop=sc;
 }
 
 /* ---------- raportowanie pozycji kierowcy ---------- */
 const DEV=(()=>{let d=ls.get('dev');if(!d){d=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():String(Math.random()).slice(2)+Date.now();ls.set('dev',d)}return d})();
 let lastRep=0,lastPos=null;
-function report(active){ /* wysyła postęp do bazy (funkcja report_position); błędy sieci ignorujemy */
+function report(active,tries){ /* wysyła postęp do bazy (funkcja report_position); końcowy raport jest ponawiany */
+ tries=tries||0;
  if(!lastPos||!NAME||(!route&&!FREE))return;
  const b=FREE?{p_id:DEV,p_driver:'Kierowca',p_route:'INTERWENCJA',p_i:0,p_t:0,p_lat:lastPos[0],p_lng:lastPos[1],p_done:Math.round(FD/10)/100,p_total:0,p_active:!!active}
   :{p_id:DEV,p_driver:'Kierowca',p_route:NAME,p_i:prog.i,p_t:+prog.t.toFixed(3),p_lat:lastPos[0],p_lng:lastPos[1],p_done:Math.round(covLen(covI)/10)/100,p_total:Math.round(TOT/10)/100,p_active:!!active};
- const ri=ls.get('runid');if(REP_LVL<1&&ri){b.p_run=ri.id;b.p_started=ri.started}
- if(REP_LVL<2)b.p_cov=FREE?encTrack(1500):covI.map(x=>[Math.round(x[0]),Math.round(x[1])]);
- sb('rpc/report_position',{method:'POST',body:JSON.stringify(b)}).catch(e=>{if(REP_LVL<2&&/PGRST202|Could not find/.test(e.message))REP_LVL++});
+ const ri=ls.get('runid');
+ if(REP_LVL<1&&ri)b.p_base=ri.base||0;
+ if(REP_LVL<2&&ri){b.p_run=ri.id;b.p_started=ri.started}
+ if(REP_LVL<3)b.p_cov=FREE?encTrack(1500):covI.map(x=>[Math.round(x[0]),Math.round(x[1])]);
+ sb('rpc/report_position',{method:'POST',body:JSON.stringify(b)}).catch(e=>{
+  const nf=/PGRST202|Could not find/.test(e.message);if(nf&&REP_LVL<3)REP_LVL++;
+  if(!active&&tries<5)setTimeout(()=>report(false,tries+1),nf?200:5000);
+ });
+}
+/* ---------- zmiana zmiany: kontynuacja trasy nieukończonej przez poprzedniego kierowcę ---------- */
+function askContinue(r,spct){
+ return new Promise(res=>{
+  const f=x=>String(+(+x).toFixed(1)).replace('.',',');
+  $('selt').textContent='Trasa nieukończona';
+  $('sels').textContent=`Poprzedni przejazd zrealizował ${spct}% (${f(r.done_km)} z ${f(r.total_km)} km), ostatni sygnał ${hhmm(r.last_at)}.`;
+  $('selx').style.display='none';
+  $('selb').innerHTML=`<button class="rt" data-c="cont" style="border-color:#1a73e8"><span class="rn">▶ Kontynuuj od ${spct}%</span><span class="rm">odcinki zrealizowane wcześniej zostają zielone</span><span class="ra">›</span></button><button class="rt" data-c="new"><span class="rn">Zacznij od nowa</span><span class="rm">trasa od 0%</span><span class="ra">›</span></button>`;
+  $('sel').style.display='flex';
+  const h=e=>{const b=e.target.closest('[data-c]');if(!b)return;$('selb').removeEventListener('click',h);
+   $('sel').style.display='none';$('selt').textContent='Wybierz trasę';$('sels').textContent='Dotknij trasy, którą dziś jedziesz';res(b.dataset.c)};
+  $('selb').addEventListener('click',h);
+ });
+}
+async function offerContinue(){
+ if(!route||FREE||!TOT)return;
+ let rows;try{rows=await sb('rpc/route_progress',{method:'POST',body:'{}'})}catch(e){return}
+ const r=(rows||[]).find(x=>x.route===NAME);if(!r||!(r.total_km>0))return;
+ if(Math.abs(r.total_km*1000-TOT)>TOT*.01+60)return; /* trasa została zmieniona – stary postęp nie pasuje */
+ const spct=Math.round(100*r.done_km/r.total_km),lpct=Math.round(100*covLen(covI)/TOT);
+ if(spct>=99||spct<=lpct+2)return;
+ if(await askContinue(r,spct)==='cont'){
+  (r.cov||[]).forEach(x=>addCov(x[0],x[1]));setPos(pos);syncSaid();saveState(true);render(true);
+  st(`Kontynuacja od ${Math.round(100*covLen(covI)/TOT)}% (poprzedni przejazd)`);
+ }else{
+  ls.set('bak:'+NAME,{n:route.pts.length,I:covI,pos});covI=[];covVer++;lastFix=null;lastSeg=-1;setPos(0);syncSaid();saveState(true);render(true);
+ }
 }
 setInterval(()=>{if(watchId!==null&&(route||FREE)&&Date.now()-lastRep>20000){lastRep=Date.now();report(true)}},10000);
 
