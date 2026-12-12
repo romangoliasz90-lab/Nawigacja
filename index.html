@@ -101,6 +101,7 @@ body.free #ar,body.free #bList,body.free #bFind{display:none}
 #cs .tg{font-size:11px;font-weight:800;letter-spacing:.4px;padding:2px 7px;border-radius:6px;background:#d93025;color:#fff}#cs .tg.t{background:#5f6368}
 @media (orientation:landscape) and (max-height:520px){#cs{font-size:18px;margin-bottom:2px}}
 .rb{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:10px;background:#fef0cd;color:#b06000;font-weight:700;font-size:13px}
+.me-anim{transition:transform 1s linear} /* pojazd płynnie przesuwa się między pozycjami GPS */
 </style></head><body>
 <div id="map"></div>
 <div id="ban"><svg id="ar" viewBox="0 0 24 24"><path d="M12 2l8 9h-5.5v11h-5V11H4z"/></svg><div><div id="cs"></div><div id="bd">—</div><div id="bt"></div><div id="bs"></div><div id="bw"></div></div></div>
@@ -128,7 +129,7 @@ const fmt=m=>m>=1000?(m/1000).toFixed(1).replace('.',',')+' km':(m>100?Math.roun
 const st=t=>{$('st').textContent=t;$('as').textContent=t;$('bw').textContent=/^(Poza|Słaby|Dojedź)/.test(t)?t:'';if(/^(Błąd|Sesja|Logowanie nieudane)/.test(t))toast(t)};
 function toast(t,ok){const e=$('toast');e.textContent=t;e.style.background=ok?'#188038':'#b3261e';e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',7000)}
 const map=L.map('map',{zoomControl:false,attributionControl:false,preferCanvas:true,rotate:true,touchRotate:true,bearing:(ls.get('bearing')||0)}).setView([49.82,19.05],11);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap',updateWhenIdle:false,keepBuffer:4}).addTo(map);
 const lblG=L.layerGroup().addTo(map),liveL=L.layerGroup();let lblUpd=null,edUpd=null,lvUpd=null;
 const cas=L.polyline([],{color:'#fff',weight:13,opacity:.95}).addTo(map);
 const todo=L.polyline([],{color:'#d93025',weight:8}).addTo(map);   /* do przejechania: czerwona */
@@ -136,10 +137,10 @@ const todoT=L.polyline([],{color:'#d93025',weight:4,opacity:.9,dashArray:'2 10'}
 const done_=L.polyline([],{color:'#188038',weight:8}).addTo(map);  /* przejechana: zielona */
 const acc=L.circle([0,0],{radius:0,color:'#4285f4',weight:1,fillOpacity:.12,interactive:false});
 const me=L.marker([0,0],{zIndexOffset:1000,interactive:false,icon:L.divIcon({className:'',iconSize:[36,36],iconAnchor:[18,18],html:'<div id="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#fff"/><path d="M12 3.5l6 14-6-3.2-6 3.2z" fill="#1a73e8"/></svg></div>'})});
-const VER=20;$('ver').textContent='wersja '+VER;
+const VER=21;$('ver').textContent='wersja '+VER;
 const V_KMH={w:12,t:25,d:25}; /* km/h: odśnieżanie, przejazd bez pracy, dojazd – tylko do szacowania czasu */
 let FREE=false,TRK=[],FD=0,FT0=0,FT1=0;
-let covI=[],TOT=0,BB=null,pos=0,covVer=0,lastVer=-1,lastSig='',lastSeg=-1,lastFix=null,lastSave=0,lastFixT=0,REP_LVL=0,doneSaid=false;const CC=new WeakMap();
+let covI=[],TOT=0,BB=null,pos=0,covVer=0,lastVer=-1,lastSig='',lastSeg=-1,lastFix=null,lastSave=0,lastFixT=0,REP_LVL=0,doneSaid=false;const CC=new WeakMap();let lastDraw=0,lastSd=null,lastFolT=0;
 let NAME='',stops=[],route=null,cum=[],cumT=[],segPts=[],prog={i:0,t:0},markers=[],follow=true,watchId=null,wake=null,voiceOn=true,said=[],stopSaid=[],lastKey='',off=0,vcount=-1;
 
 /* ---------- Supabase ---------- */
@@ -406,11 +407,18 @@ function segDone(){const q=route.idx,o=[];for(let k=0;k<q.length-1;k++){const a=
 function saveState(force){if(FREE){saveTrack(force);return}if(!route)return;const t=Date.now();if(!force&&t-lastSave<2500)return;lastSave=t;ls.set('cov:'+NAME,{n:route.pts.length,I:covI.map(x=>[Math.round(x[0]),Math.round(x[1])]),pos:Math.round(pos)})}
 
 /* ---------- GPS ---------- */
+/* płynne centrowanie: liniowy ruch mapy trwający tyle, ile do następnej pozycji GPS (bez zrywania i zatrzymań) */
+function followTo(lat,lng){
+ if(!follow)return;
+ const now=Date.now(),dt=lastFolT?Math.min(2,Math.max(.3,(now-lastFolT)/1000)):1;lastFolT=now;
+ if(map.getZoom()<16){map.setView([lat,lng],16,{animate:false});return}
+ map.panTo([lat,lng],{animate:true,duration:dt,easeLinearity:1,noMoveStart:true});
+}
 function onFix(pos_,global){
  const{latitude:lat,longitude:lng,accuracy:ac,heading:h}=pos_.coords;
- lastPos=[lat,lng];me.setLatLng([lat,lng]).addTo(map);acc.setLatLng([lat,lng]).setRadius(ac).addTo(map);
+ lastPos=[lat,lng];me.setLatLng([lat,lng]).addTo(map);{const el=me.getElement();if(el&&!el.classList.contains('me-anim'))setTimeout(()=>el.classList.add('me-anim'),60)}acc.setLatLng([lat,lng]).setRadius(ac).addTo(map);
  if(h!=null&&!isNaN(h)){lastH=h;meRot()}
- if(follow)map.setView([lat,lng],Math.max(map.getZoom(),16),{animate:true});
+ followTo(lat,lng);
  if(FREE)return freeFix(lat,lng,ac);
  if(!route)return st('GPS działa (brak trasy)');
  if(ac>80)return st(`Słaby sygnał GPS (±${Math.round(ac)} m)`);
@@ -483,9 +491,9 @@ function markList(cs,sd){
 function curSeg(){let k=0;const m=route.idx.length-2;while(k<m&&route.idx[k+1]<=prog.i)k++;return k}
 function render(fit){
  if(!route)return;
- const{idx,steps,seg}=route,cs=curSeg(),sd=segDone();
- if(covVer!==lastVer||fit){
-  lastVer=covVer;const P=parts(route,covI);done_.setLatLngs(P.g);todo.setLatLngs(P.w);todoT.setLatLngs(P.t);
+ const{idx,steps,seg}=route,cs=curSeg(),nowT=Date.now();
+ if(fit||!lastSd||(covVer!==lastVer&&nowT-lastDraw>2500)){ /* przerysowanie tras kosztuje, więc nie co sekundę */
+  lastDraw=nowT;lastVer=covVer;lastSd=segDone();const sd=lastSd,P=parts(route,covI);done_.setLatLngs(P.g);todo.setLatLngs(P.w);todoT.setLatLngs(P.t);
   idx.forEach((q,k)=>{const el=markers[k]&&markers[k].getElement();if(el)el.firstChild.classList.toggle('v',!!sd[Math.min(k,sd.length-1)])});
  }
  const done=pos,tot=TOT,cl=covLen(covI);let rW=0,rT=0;
@@ -507,7 +515,7 @@ function render(fit){
   if(!doneSaid){doneSaid=true;if(watchId!==null)say('Cała trasa zrealizowana. Możesz zakończyć przejazd.')}}
  if(seg){const gg=seg[cs];$('cs').innerHTML='<span>'+esc(gg.street||'—')+'</span><span class="tg '+(gg.t==='w'?'w':'t')+'">'+(gg.t==='w'?'ODŚNIEŻANIE':gg.t==='d'?'DOJAZD':'PRZEJAZD')+'</span>'}else $('cs').innerHTML='';
  $('nm').textContent=`${NAME} · ${pct}% zrealizowano`+(seg?` · TERAZ: ${seg[cs].type} – ${seg[cs].street}`:'');
- markList(cs,sd);announce(done);
+ markList(cs,lastSd);announce(done);
  if(fit)map.fitBounds(cas.getBounds(),{padding:[60,60]});
 }
 
