@@ -137,7 +137,7 @@ const todoT=L.polyline([],{color:'#d93025',weight:4,opacity:.9,dashArray:'2 10'}
 const done_=L.polyline([],{color:'#188038',weight:8}).addTo(map);  /* przejechana: zielona */
 const acc=L.circle([0,0],{radius:0,color:'#4285f4',weight:1,fillOpacity:.12,interactive:false});
 const me=L.marker([0,0],{zIndexOffset:1000,interactive:false,icon:L.divIcon({className:'',iconSize:[36,36],iconAnchor:[18,18],html:'<div id="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#fff"/><path d="M12 3.5l6 14-6-3.2-6 3.2z" fill="#1a73e8"/></svg></div>'})});
-const VER=21;$('ver').textContent='wersja '+VER;
+const VER=22;$('ver').textContent='wersja '+VER;
 const V_KMH={w:12,t:25,d:25}; /* km/h: odśnieżanie, przejazd bez pracy, dojazd – tylko do szacowania czasu */
 let FREE=false,TRK=[],FD=0,FT0=0,FT1=0;
 let covI=[],TOT=0,BB=null,pos=0,covVer=0,lastVer=-1,lastSig='',lastSeg=-1,lastFix=null,lastSave=0,lastFixT=0,REP_LVL=0,doneSaid=false;const CC=new WeakMap();let lastDraw=0,lastSd=null,lastFolT=0;
@@ -674,29 +674,48 @@ async function osrmMatrix(P,Q){ /* D[i][k] = odległość [m] i T[i][k] = czas [
  }
  return{D,T,fb};
 }
-function solveATSP(C,loop,ms){ /* węzły 1..n = odcinki (kierunek stały), 0 = baza; C[i][j] = koszt dojazdu od końca i do początku j */
+async function solveATSP(C,loop,ms,onP){ /* węzły 1..n = odcinki (kierunek stały), 0 = baza; C[i][j] = koszt dojazdu od końca i do początku j */
  const n=C.length-1;if(n<2)return Array.from({length:n},(_,i)=>i+1);
  const e=(a,b)=>b===0?(loop?C[a][0]:0):C[a][b];
  const cost=o=>{let x=0,a=0;for(const b of o){x+=e(a,b);a=b}return x+e(a,0)};
+ const K=Math.min(n,12),pred=[],succ=[];
+ for(let v=1;v<=n;v++){const ids=[];for(let u=0;u<=n;u++)if(u!==v)ids.push(u);
+  pred[v]=ids.slice().sort((a,b)=>C[a][v]-C[b][v]).slice(0,K);   /* skąd najtaniej dojechać do v */
+  succ[v]=ids.filter(u=>u>0).sort((a,b)=>C[v][a]-C[v][b]).slice(0,K); /* dokąd najtaniej jechać po v */
+ }
  const nn=()=>{const u=new Set(Array.from({length:n},(_,i)=>i+1)),o=[];let a=0;while(u.size){let b=-1,bd=1e18;for(const j of u)if(C[a][j]<bd){bd=C[a][j];b=j}o.push(b);u.delete(b);a=b}return o};
- const ls=o=>{ /* przenoszenie fragmentów 1-3 odcinków bez odwracania kierunku */
-  const p=[0,...o,0];let imp=true;
-  while(imp){imp=false;
-   for(let L=1;L<=3&&!imp;L++)for(let i=1;i+L<=p.length-1&&!imp;i++){
-    const s0=p[i],sL=p[i+L-1],pre=p[i-1],nx=p[i+L],rg=e(pre,s0)+e(sL,nx)-e(pre,nx);
-    for(let j=0;j<p.length-1;j++){
-     if(j>=i-1&&j<=i+L-1)continue;
-     if(e(p[j],s0)+e(sL,p[j+1])-e(p[j],p[j+1])<rg-1e-6){const seg=p.splice(i,L);p.splice((j>i?j-L:j)+1,0,...seg);imp=true;break}
-    }}
+ const move=(p,i,L,j)=>{const seg=p.splice(i,L);p.splice((j>i?j-L:j)+1,0,...seg)};
+ const lsFast=o=>{ /* przenoszenie fragmentów 1-5 odcinków, tylko w pobliże najbliższych sąsiadów (bez odwracania kierunku) */
+  const p=[0,...o,0],pos=new Int32Array(n+2);let imp=true,g=0;
+  while(imp&&g++<2000){
+   imp=false;for(let i=1;i<=n;i++)pos[p[i]]=i;
+   for(let L=1;L<=5&&!imp;L++)for(let i=1;i+L<=n+1&&!imp;i++){
+    const s0=p[i],sL=p[i+L-1],pre=p[i-1],nx=p[i+L],rg=e(pre,s0)+e(sL,nx)-e(pre,nx);if(rg<=1e-6)continue;
+    const js=[n];for(const u of pred[s0])js.push(u===0?0:pos[u]);for(const q of succ[sL])js.push(pos[q]-1);
+    for(const j of js){if(j<0||j>n||(j>=i-1&&j<=i+L-1))continue;
+     if(e(p[j],s0)+e(sL,p[j+1])-e(p[j],p[j+1])<rg-1e-6){move(p,i,L,j);imp=true;break}}
+   }
   }
   return p.slice(1,-1)};
- let best=ls(nn()),bc=cost(best),cur=best.slice(),cc=bc;const t0=Date.now();
+ const lsFull=o=>{ /* pełne sprawdzenie wszystkich miejsc wstawienia – na końcu, dla najlepszego wyniku */
+  const p=[0,...o,0];let imp=true;
+  while(imp){imp=false;
+   for(let L=1;L<=5&&!imp;L++)for(let i=1;i+L<=p.length-1&&!imp;i++){
+    const s0=p[i],sL=p[i+L-1],pre=p[i-1],nx=p[i+L],rg=e(pre,s0)+e(sL,nx)-e(pre,nx);
+    for(let j=0;j<p.length-1;j++){if(j>=i-1&&j<=i+L-1)continue;
+     if(e(p[j],s0)+e(sL,p[j+1])-e(p[j],p[j+1])<rg-1e-6){move(p,i,L,j);imp=true;break}}
+   }}
+  return p.slice(1,-1)};
+ let best=lsFast(nn()),bc=cost(best),cur=best.slice(),cc=bc,it=0;const t0=Date.now();let ly=t0;
  while(n>=4&&Date.now()-t0<ms){
   const a=1+Math.floor(Math.random()*(n-3)),b=a+1+Math.floor(Math.random()*(n-a-2)),c=b+1+Math.floor(Math.random()*(n-b-1));
-  const cand=ls(cur.slice(0,a).concat(cur.slice(b,c),cur.slice(a,b),cur.slice(c))),x=cost(cand);
-  if(x<cc-1e-6||Math.random()<.03){cur=cand;cc=x}if(x<bc-1e-6){best=cand.slice();bc=x}
+  const cand=lsFast(cur.slice(0,a).concat(cur.slice(b,c),cur.slice(a,b),cur.slice(c))),x=cost(cand);
+  if(x<cc-1e-6||Math.random()<.02){cur=cand;cc=x}
+  if(x<bc-1e-6){best=cand.slice();bc=x}
+  if(++it%300===0){cur=best.slice();cc=bc}
+  if(it%20===0&&Date.now()-ly>150){ly=Date.now();onP&&onP(Math.min(1,(ly-t0)/ms));await new Promise(r=>setTimeout(r,0))}
  }
- return best;
+ return lsFull(best);
 }
 async function edOptimize(){
  if(!ED||ED.busy)return;
@@ -708,13 +727,14 @@ async function edOptimize(){
   const ends=[depot].concat(W.map(i=>E_(ED.segs[i]))),starts=[depot].concat(W.map(i=>S_(ED.segs[i])));
   st('Pobieranie odległości po drogach (OSRM)…');await sleep(30);
   const M=await osrmMatrix(ends,starts);
-  const C=M.D.map((r,i)=>r.map((d,j)=>d+8*M.T[i][j])); /* koszt = metry + 8 m na każdą sekundę (równa waga dystansu i czasu) */
+  const PEN=300,C=M.D.map((r,i)=>r.map((d,j)=>d+8*M.T[i][j]+(d>8?PEN:0))); /* koszt = metry + 8 m na każdą sekundę + 300 m kary za każdy osobny przejazd (mało przejazdów, odcinki jeden za drugim) */
   st('Szukanie najlepszej kolejności…');await sleep(50);
-  const cur=W.map((_,k)=>k+1),opt=solveATSP(C,loop,2500);
+  const cur=W.map((_,k)=>k+1),ms=Math.min(12000,3000+W.length*40),opt=await solveATSP(C,loop,ms,f=>st(`Szukanie najlepszej kolejności… ${Math.round(100*f)}%`));
   const km=o=>{let x=M.D[0][o[0]];for(let k=0;k+1<o.length;k++)x+=M.D[o[k]][o[k+1]];return x+(loop?M.D[o[o.length-1]][0]:0)};
-  const before=km(cur),after=km(opt),gain=before>0?Math.round(100*(before-after)/before):0;
-  if(after>=before*0.99){st('Obecna kolejność jest już prawie optymalna – bez zmian');ED.busy=false;return}
-  const msg=`Optymalizacja kolejności (${W.length} odcinków odśnieżania, każdy tylko w swoim kierunku):\nprzejazdy bez pracy ok. ${fmt(before)} → ${fmt(after)} (−${gain}%)${M.fb?'\n\nUWAGA: serwer routingu nie odpowiedział w całości – część odległości jest przybliżona.':''}\n\nZastosować? Zmianę można cofnąć przyciskiem ↶.`;
+  const trips=o=>{let c=M.D[0][o[0]]>8?1:0;for(let k=0;k+1<o.length;k++)if(M.D[o[k]][o[k+1]]>8)c++;if(loop&&M.D[o[o.length-1]][0]>8)c++;return c};
+  const before=km(cur),after=km(opt),gain=before>0?Math.round(100*(before-after)/before):0,tb=trips(cur),ta=trips(opt);
+  if(after>=before*0.99&&ta>=tb){st('Obecna kolejność jest już prawie optymalna – bez zmian');ED.busy=false;return}
+  const msg=`Optymalizacja kolejności (${W.length} odcinków odśnieżania, każdy tylko w swoim kierunku):\nliczba przejazdów bez pracy: ${tb} → ${ta}\nich długość ok. ${fmt(before)} → ${fmt(after)} (${gain>0?'−'+gain:'+'+(-gain)}%)${M.fb?'\n\nUWAGA: serwer routingu nie odpowiedział w całości – część odległości jest przybliżona.':''}\n\nZastosować? Zmianę można cofnąć przyciskiem ↶.`;
   if(!confirm(msg)){ED.busy=false;st('');return}
   STR=0;const out=[];let prev=depot;
   for(let k=0;k<opt.length;k++){
